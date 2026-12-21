@@ -55,3 +55,15 @@ test('öneriler duruma göre değişir', () => {
   const kisinti = onerilerUret(veri({ kayitlar, borclar: [borc('kart', 20_000, 400, 2000)] }), '2026-12-21').join(' ');
   assert.match(kisinti, /Yemek: ₺5\.000.*₺1\.000 eder\. Borcun \d+ ay erken biter/);
 });
+
+test('avans hesap planı: yalnız faiz ödenirse bitmez, ek ödemeyle biter', () => {
+  const avans = { ...borc('avans', 10_000, 408, 0), tur: 'avans' };
+  assert.equal(aylikFaiz([avans]), 53_040);
+  assert.equal(borcPlani([avans], 0, 'faiz'), null);
+  // 1. ay: 10.530,40 ödeme borcu ve faizi kapatır
+  assert.deepEqual(borcPlani([avans], 1_000_000, 'faiz'), { ay: 1, faiz: 53_040, sira: [{ id: 'avans', ad: 'avans', ay: 1 }] });
+  const iki = borcPlani([avans, borc('kart', 20_000, 425, 1000)], 200_000, 'faiz');
+  assert.equal(iki.sira.length, 2);
+  const oneriler = onerilerUret({ ...bosVeri(), ayarlar: { gelir: 4_000_000, maasGunu: 1 }, borclar: [avans] }, '2026-12-21').join(' ');
+  assert.match(oneriler, /“avans” hesabına her gün yaklaşık ₺17,68 faiz/);
+});

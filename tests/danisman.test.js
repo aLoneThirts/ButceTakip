@@ -35,6 +35,7 @@ test('hazır sorular her durumda düzgün cümlelerle cevaplanır', () => {
   const durumlar = [
     veri(), veri({ kayitlar: [gider('2026-12-20', 300)] }), veri({ kayitlar: [gider(BUGUN, 90_000)] }),
     veri({ kayitlar: [gider(BUGUN, 3000)] }), veri({ borclar: [borc('Tek', 100_000, 500, 100)] }),
+    veri({ borclar: [{ ...borc('Avans', 10_000, 408, 0), tur: 'avans' }] }),
     veri({ ayarlar: { gelir: 1_000_000, maasGunu: 31 } }), veri({ borclar: [borc('Kart', 5000, 400, 500), borc('Ev', 9000, 100, 500)] }),
   ];
   for (const v of durumlar) {
@@ -53,4 +54,10 @@ test('yapay zekâ özeti borçları içerir, özel ayrıntıları içermez', () 
   assert.match(m, /Aylık net gelir: ₺40\.000/);
   assert.match(m, /Yemek ₺300/);
   assert.doesNotMatch(m, /gizli not|GizliKira|gsk_|undefined|NaN|null/);
+});
+
+test('avans hesap yapay zekâ özetinde ve cevaplarda bedeliyle anlatılır', () => {
+  const v = veri({ borclar: [{ ...borc('Ek hesap', 10_000, 408, 0), tur: 'avans' }] });
+  assert.match(ozetMetni(v, BUGUN), /Ek hesap \(avans hesap, faiz her gün işler\): kullanılan ₺10\.000, aylık faiz %4,08, vergilerle aylık maliyeti ₺530,40/);
+  assert.match(SORULAR.find((s) => s.id === 'yeni').cevapla(v, BUGUN).join(' '), /1\.000 TL kullanıp bir ay beklersen ₺53,04/);
 });

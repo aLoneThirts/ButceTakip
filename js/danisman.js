@@ -1,5 +1,5 @@
 // Borç danışmanı: hazır soruların telefonda hesaplanan cevapları ve yapay zekâya gidecek özet.
-import { KATEGORILER, donemBul, durumHesapla, gunEkle, kategoriOzeti, tutarYaz } from './hesap.js';
+import { KATEGORILER, avansFaizi, borcFaizi, donemBul, enAzOdeme, durumHesapla, gunEkle, kategoriOzeti, tutarYaz } from './hesap.js';
 import { YONTEMLER, aylikFaiz, borcPlani, odemeOnerisi } from './borc.js';
 
 const lira = (kurus) => tutarYaz(Math.floor(kurus / 100) * 100);
@@ -58,6 +58,8 @@ function yeniBorcYapmamak(veri, bugun) {
   return [
     d.kalan < 0 ? `Bu dönem ${tutarYaz(-d.kalan)} açığın var. Önce harcamayı durdur ki açık büyümesin.`
       : `Maaş gününe kadar ${tutarYaz(d.kalan)} paran var. Bunun üstündeki her harcama yeni borç olur.`,
+    ...acikBorclar(veri).filter((b) => b.tur === 'avans' && b.oran > 0).slice(0, 1)
+      .map((b) => `Avans hesabı yedek paran gibi görme. Oradan 1.000 TL kullanıp bir ay beklersen ${tutarYaz(avansFaizi(100_000, b.oran, 30))} faiz ödersin.`),
     'Kredi kartıyla yeni taksit yapma. Kartı günlük harcamada kullanıyorsan banka kartına veya nakde geç.',
     'Bir şey almadan önce Bugün ekranındaki sınıra bak. Sınırı aşıyorsa bir gün bekle.',
     'Bir borç kapanınca onun ödemesini harcamaya katma, sıradaki borca aktar.',
@@ -114,7 +116,8 @@ export function ozetMetni(veri, bugun) {
     '',
     'Borçlar:',
     ...borclar.map((b) => (b.kalan > 0
-      ? `- ${b.ad}: kalan ${tutarYaz(b.kalan)}, aylık faiz ${oranYaz(b.oran)}, aylık en az ödeme ${tutarYaz(b.asgari)}` : `- ${b.ad}: bitti`)),
+      ? b.tur === 'avans' ? `- ${b.ad} (avans hesap, faiz her gün işler): kullanılan ${tutarYaz(b.kalan)}, aylık faiz ${oranYaz(b.oran)}, vergilerle aylık maliyeti ${tutarYaz(borcFaizi(b))}, aylık en az ödeme ${tutarYaz(enAzOdeme(b))}`
+        : `- ${b.ad}: kalan ${tutarYaz(b.kalan)}, aylık faiz ${oranYaz(b.oran)}, aylık en az ödeme ${tutarYaz(b.asgari)}` : `- ${b.ad}: bitti`)),
     `Toplam borç: ${tutarYaz(toplam(acik, 'kalan'))}, bu ay işleyecek faiz yaklaşık ${tutarYaz(aylikFaiz(acik))}`,
     `En az ödemeler dışında aylık ek ödeme: ${tutarYaz(borcEk)}`,
     `Seçili yöntem: ${YONTEMLER[borcYontemi].ad}`,

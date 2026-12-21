@@ -96,15 +96,21 @@
         <h2 id="borc-baslik">Borç ekle</h2>
         <button type="button" class="yazi-dugme" id="borc-kapat">Vazgeç</button>
       </header>
-      <label class="alan">Borcun adı<input id="borc-ad" maxlength="40" autocomplete="off" placeholder="Örn. Kredi kartı"></label>
-      <label class="alan">Kalan borç
+      <fieldset class="secim ikili">
+        <legend class="gizli">Borcun türü</legend>
+        <label><input type="radio" name="borc-tur" value="borc" checked><span>Kart, kredi, diğer</span></label>
+        <label><input type="radio" name="borc-tur" value="avans"><span>Avans hesap</span></label>
+      </fieldset>
+      <label class="alan"><span id="borc-ad-yazi">Borcun adı</span><input id="borc-ad" maxlength="40" autocomplete="off" placeholder="Örn. Kredi kartı"></label>
+      <label class="alan"><span id="borc-kalan-yazi">Kalan borç</span>
         <span class="tutar-kutusu"><span aria-hidden="true">₺</span><input id="borc-kalan" inputmode="decimal" autocomplete="off"></span>
       </label>
       <div class="yan-yana">
         <label class="alan">Aylık faiz (%)<input id="borc-oran" inputmode="decimal" autocomplete="off" placeholder="0"></label>
-        <label class="alan">Aylık en az ödeme<input id="borc-asgari" inputmode="decimal" autocomplete="off"></label>
+        <label class="alan"><span id="borc-asgari-yazi">Aylık en az ödeme</span><input id="borc-asgari" inputmode="decimal" autocomplete="off"></label>
       </div>
-      <p class="ikincil">Faizi kart ekstrende veya kredi sözleşmende bulursun. Birine olan faizsiz borçta boş bırak.</p>
+      <p class="ikincil" id="borc-not"></p>
+      <p id="borc-maliyet" aria-live="polite"></p>
       <p class="hata" id="borc-hata" role="alert"></p>
       <button class="birincil" type="submit">Kaydet</button>
       <button class="tehlike" type="button" id="borc-sil" hidden>Borcu sil</button>
@@ -117,12 +123,12 @@
         <h2 id="odeme-baslik">Borç ödemesi</h2>
         <button type="button" class="yazi-dugme" id="odeme-kapat">Vazgeç</button>
       </header>
-      <label class="alan">Ne kadar ödedin?
+      <label class="alan"><span id="odeme-yazi">Ne kadar ödedin?</span>
         <span class="tutar-kutusu"><span aria-hidden="true">₺</span><input id="odeme-tutar" inputmode="decimal" autocomplete="off"></span>
       </label>
       <p class="ikincil" id="odeme-not"></p>
       <p class="hata" id="odeme-hata" role="alert"></p>
-      <button class="birincil" type="submit">Ödemeyi kaydet</button>
+      <button class="birincil" type="submit" id="odeme-kaydet">Ödemeyi kaydet</button>
     </form>
   </dialog>
 

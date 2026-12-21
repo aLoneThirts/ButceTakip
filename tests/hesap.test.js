@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   tutarOku, tutarYaz, tutarKutuya, donemBul, durumHesapla, kategoriOzeti, gunFarki, gunEkle, tarihGecerli,
-  temizTavan, gunlukSeri, sonDonemler, haftaGunleri,
+  temizTavan, gunlukSeri, sonDonemler, haftaGunleri, avansFaizi, enAzOdeme,
 } from '../js/hesap.js';
 
 const gider = (tarih, lira, ek = {}) => ({
@@ -191,4 +191,38 @@ test('planlanan borç ödemesi yazılınca sınır değişmez, fazlası düşer'
   assert.equal(kalan({ baslangic, borclar: borc(1_600_000), borcOdemeleri: odeme(400_000) }), 600_000);
   assert.equal(kalan({ baslangic: { ...baslangic, borcDahil: true }, borclar: borc(1_600_000), borcOdemeleri: odeme(400_000) }), 1_000_000);
   assert.equal(kalan({ baslangic: { ...baslangic, borcDahil: true }, borclar: borc(1_500_000), borcOdemeleri: odeme(500_000) }), 900_000);
+});
+
+test('avans hesap faizi bankanın yayımladığı örneklerle aynıdır', () => {
+  // Garanti BBVA, aylık %4,08, KKDF ve BSMV dahil
+  for (const [lira, gun, faiz] of [[100, 1, 18], [200, 7, 248], [500, 7, 619], [1000, 7, 1238], [2000, 14, 4950], [5000, 7, 6188]]) {
+    assert.equal(avansFaizi(lira * 100, 408, gun), faiz, `${lira} TL ${gun} gün`);
+  }
+});
+
+test('avans hesabın en az ödemesi faizidir, seçilen ödeme daha büyükse odur', () => {
+  const avans = (asgari, kalan = 1_000_000) => ({ id: 'a', ad: 'Avans', tur: 'avans', ilk: 1_000_000, kalan, oran: 408, asgari });
+  assert.equal(enAzOdeme(avans(0)), 53_040);
+  assert.equal(enAzOdeme(avans(200_000)), 200_000);
+  assert.equal(enAzOdeme(avans(200_000, 50_000)), 50_000);
+  assert.equal(durumHesapla(veri({ borclar: [avans(0)] }), '2026-12-01').kalan, durumHesapla(veri(), '2026-12-01').kalan - 53_040);
+});
+
+test('bir borca fazla ödemek diğerinin bekleyen ödemesini serbest bırakmaz', () => {
+  const b = (id, kalan, asgari) => ({ id, ad: id, ilk: 1_000_000, kalan, oran: 400, asgari });
+  const o = (borcId, tutar, olusturma = 9000) => ({ id: borcId + tutar, borcId, tutar, tarih: '2026-12-21', olusturma });
+  const hesapla = (ek) => durumHesapla(veri(ek), '2026-12-21');
+  const once = hesapla({ borclar: [b('A', 1_000_000, 40_000), b('B', 1_000_000, 50_000)] });
+  const fazla = hesapla({ borclar: [b('A', 910_000, 40_000), b('B', 1_000_000, 50_000)], borcOdemeleri: [o('A', 90_000)] });
+  assert.equal(fazla.kalan, once.kalan - 50_000);
+  assert.equal(fazla.borc.bekleyen, 50_000);
+  const ikisi = hesapla({ borclar: [b('A', 910_000, 40_000), b('B', 950_000, 50_000)], borcOdemeleri: [o('A', 90_000), o('B', 50_000)] });
+  assert.equal(ikisi.kalan, fazla.kalan); // B'nin ödemesi yazılınca sınır artık oynamaz
+  assert.equal(ikisi.borc.bekleyen, 0);
+  // Fazlası önce planlanan ek ödemeden sayılır.
+  const ekli = { borcEk: 60_000, borclar: [b('A', 910_000, 40_000), b('B', 1_000_000, 50_000)], borcOdemeleri: [o('A', 90_000)] };
+  assert.equal(hesapla(ekli).kalan, once.kalan - 60_000);
+  assert.equal(hesapla(ekli).borc.bekleyen, 60_000); // B'nin 500'ü + ekten kalan 100
+  // Silinen borcun ödemesi de elden çıkmış paradır.
+  assert.equal(hesapla({ borclar: [b('B', 1_000_000, 50_000)], borcOdemeleri: [o('A', 40_000)] }).kalan, once.kalan);
 });

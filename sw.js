@@ -1,7 +1,7 @@
 // İnternetsiz açılış: bütün dosyalar telefondaki kopyadan gelir.
 // Yeni sürüm, dosyaların hepsi eksiksiz inince bir bütün olarak devreye girer; eski ve yeni karışmaz.
 // Aşağıdaki satırı elle değiştirme, "npm run surum" yazar.
-const KOPYA = 'butce-takip-d753223b7e1b';
+const KOPYA = 'butce-takip-3ae0034b222b';
 const DOSYALAR = [
   './', 'css/style.css', 'js/app.js', 'js/hesap.js', 'js/depo.js',
   'js/kasa.js', 'js/borc.js', 'js/dom.js', 'js/grafik.js', 'js/giris.js', 'js/hatirlat.js',

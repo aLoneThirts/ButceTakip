@@ -87,27 +87,57 @@ export function donemBul(tarih, maasGunu) {
 const topla = (liste) => liste.reduce((t, k) => t + k.tutar, 0);
 const icinde = (tarih, donem) => tarih >= donem.bas && tarih <= donem.bit;
 
-/** Bu ay borçlara gidecek para: asgari ödemeler + ek. Kalan borçtan fazla olamaz. */
+/**
+ * Avans hesap (kredili mevduat hesabı) faizi: her gün işler, üstüne %15 KKDF ve %15 BSMV eklenir.
+ * oran: aylık yüzde × 100, bankalar ayı 30 gün sayar. 1.000 TL, %4,08, 7 gün -> 12,38 TL.
+ */
+export const avansFaizi = (tutar, oran, gun) => Math.round((tutar * oran * gun * 13) / 3_000_000);
+
+/** Borcun bir ayda işleyen faizi. Avans hesapta vergiler de içindedir. */
+export const borcFaizi = (b) => (b.tur === 'avans' ? avansFaizi(b.kalan, b.oran, 30) : Math.round((b.kalan * b.oran) / 10_000));
+
+/** Borcun aylık en az ödemesi. Avans hesapta zorunlu taksit yoktur ama borç büyümesin diye en az faizi ödenmeli. */
+export const enAzOdeme = (b) => Math.min(b.tur === 'avans' ? Math.max(b.asgari, borcFaizi(b)) : b.asgari, b.kalan);
+
+/** Bu ay borçlara gidecek para: en az ödemeler + ek. Kalan borçtan fazla olamaz. */
 export function aylikOdeme(borclar, ek) {
-  const asgari = borclar.reduce((t, b) => t + Math.min(b.asgari, b.kalan), 0);
-  return Math.min(asgari + ek, borclar.reduce((t, b) => t + b.kalan, 0));
+  const enAz = borclar.reduce((t, b) => t + enAzOdeme(b), 0);
+  return Math.min(enAz + ek, borclar.reduce((t, b) => t + b.kalan, 0));
 }
 
 /**
  * Bu dönem borçlar için kenara ayrılan (yani harcanabilir paradan düşülen) tutar.
  * Ödeme yazılınca borcun kalanı azalır; plan ödemeden önceki borca göre hesaplanır ki sınır oynamasın.
+ * Bir borca fazla ödemek diğerlerinin bekleyen ödemesini karşılamaz; fazlası yalnızca ek ödemeden sayılır.
  * ozel: "eldeki para"nın girildiği dönemde o kayıt. Ondan önceki ödemeler o paradan zaten çıkmıştır;
  * borcDahil ise kullanıcı planlanan ödemeleri de kendisi düşmüştür.
  */
 export function borcAyrilan({ borclar, borcEk, borcOdemeleri }, donem, ozel) {
   const odemeler = borcOdemeleri.filter((o) => icinde(o.tarih, donem));
+  const oncedenMi = (o) => ozel !== null && !(o.tarih >= ozel.tarih && o.olusturma >= ozel.zaman);
   const once = borclar.map((b) => ({ ...b, kalan: b.kalan + topla(odemeler.filter((o) => o.borcId === b.id)) }));
   const planlanan = aylikOdeme(once, borcEk);
-  const odenen = topla(odemeler);
-  if (!ozel) return { planlanan, odenen, ayrilan: Math.max(planlanan, odenen) };
-  const sonraki = topla(odemeler.filter((o) => o.tarih >= ozel.tarih && o.olusturma >= ozel.zaman));
-  const bekleyen = Math.max(0, planlanan - (odenen - sonraki));
-  return { planlanan, odenen, ayrilan: ozel.borcDahil ? Math.max(0, sonraki - bekleyen) : Math.max(bekleyen, sonraki) };
+
+  let ek = planlanan - aylikOdeme(once, 0); // planın en az ödemeler dışındaki kısmı
+  let gereken = 0; // eldeki paradan karşılanacak en az ödemeler
+  let fazla = 0; // en az ödemelerin üstünde ödenenler
+  let bekleyen = 0;
+  for (const b of once) {
+    const enAz = enAzOdeme(b);
+    const onceki = topla(odemeler.filter((o) => o.borcId === b.id && oncedenMi(o)));
+    const sonraki = topla(odemeler.filter((o) => o.borcId === b.id && !oncedenMi(o)));
+    const pay = Math.max(0, enAz - onceki);
+    ek -= Math.max(0, onceki - enAz);
+    gereken += pay;
+    fazla += Math.max(0, sonraki - pay);
+    bekleyen += Math.max(0, pay - sonraki);
+  }
+  ek = Math.max(0, ek);
+  bekleyen += Math.max(0, ek - fazla);
+  // Silinmiş borçların ödemeleri: para yine de elden çıkmıştır.
+  const silinen = topla(odemeler.filter((o) => !oncedenMi(o) && !borclar.some((b) => b.id === o.borcId)));
+  const planDisi = Math.max(0, fazla - ek) + silinen;
+  return { planlanan, odenen: topla(odemeler), bekleyen, ayrilan: ozel?.borcDahil ? planDisi : gereken + ek + planDisi };
 }
 
 /**

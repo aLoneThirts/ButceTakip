@@ -18,7 +18,8 @@ Maaş gününe kadar **bugün ne kadar harcayabileceğini** gösteren, iPhone'da
 - Dönem ortasında başlanırsa gelir yerine kullanıcının girdiği "elimdeki para" kullanılır; borç ödemeleri ondan da düşülür.
 - Borç ödemesi yazılınca kalan borç azalır, harcama sınırı değişmez; plandan fazla ödenen kısım sınırdan düşer.
 - Önceki dönemden artan para yeni döneme eklenmez.
-- Borç planı her ay faizi ekler, asgarileri öder, kalanı seçilen yönteme göre dağıtır. Vergi ve ücretler dahil değildir; finansal danışmanlık değildir.
+- Borç planı her ay faizi ekler, asgarileri öder, kalanı seçilen yönteme göre dağıtır. Finansal danışmanlık değildir.
+- Avans hesap (kredili mevduat hesabı) faizi = tutar × aylık faiz × gün ÷ 30, üstüne %15 KKDF ve %15 BSMV. En az ödemesi işleyen faizdir. Diğer borçlarda vergi ve ücretler dahil değildir.
 
 ## Bilgisayarda çalıştırma
 

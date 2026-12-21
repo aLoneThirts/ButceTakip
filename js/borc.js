@@ -1,6 +1,6 @@
 // Borç kapatma hesapları. Genel bir hesaplayıcıdır, finansal danışmanlık değildir.
 // Oranlar aylık yüzdenin yüz katıdır: %4,25 -> 425.
-import { aylikOdeme, donemBul, gunEkle, gunFarki, kategoriOzeti, sonDonemler, tutarYaz } from './hesap.js';
+import { aylikOdeme, borcFaizi, donemBul, gunEkle, gunFarki, kategoriOzeti, sonDonemler, tutarYaz } from './hesap.js';
 
 export const YONTEMLER = {
   faiz: { ad: 'En az faiz', aciklama: 'Ek para önce faizi en yüksek borca gider.', sirala: (a, b) => b.oran - a.oran || a.kalan - b.kalan },
@@ -10,7 +10,7 @@ export const YONTEMLER = {
 const EN_COK_AY = 600;
 const topla = (liste, alan) => liste.reduce((t, x) => t + x[alan], 0);
 
-export const aylikFaiz = (borclar) => borclar.reduce((t, b) => t + Math.round((b.kalan * b.oran) / 10_000), 0);
+export const aylikFaiz = (borclar) => borclar.reduce((t, b) => t + borcFaizi(b), 0);
 
 /**
  * Her ay: faiz eklenir, herkese asgarisi ödenir, artan para yöntemin sırasıyla dağıtılır.
@@ -19,16 +19,19 @@ export const aylikFaiz = (borclar) => borclar.reduce((t, b) => t + Math.round((b
  */
 export function borcPlani(borclar, ek, yontem, aktar = true) {
   const acik = borclar.filter((b) => b.kalan > 0).map((b) => ({ ...b }));
-  const butce = topla(acik, 'asgari') + ek;
+  // Avans hesabın en az ödemesi faizidir; başka borçlarda girilen asgaridir.
+  const taksit = (b) => (b.tur === 'avans' ? Math.max(b.asgari, borcFaizi(b)) : b.asgari);
+  const butce = acik.reduce((t, b) => t + taksit(b), 0) + ek;
   const sira = [];
   let faizToplami = 0;
   for (let ay = 1; ay <= EN_COK_AY; ay++) {
     let para = butce;
     for (const b of acik) {
-      const faiz = Math.round((b.kalan * b.oran) / 10_000);
+      const faiz = borcFaizi(b);
+      const buAy = taksit(b);
       faizToplami += faiz;
       b.kalan += faiz;
-      const odeme = Math.min(b.asgari, b.kalan);
+      const odeme = Math.min(buAy, b.kalan);
       b.kalan -= odeme;
       para -= odeme;
     }
@@ -110,6 +113,10 @@ export function onerilerUret(veri, bugun) {
     else if (yeni && yeni.ay < plan.ay) sonuc = ` Borcun ${plan.ay - yeni.ay} ay erken biter.`;
     else if (yeni && yeni.faiz < plan.faiz) sonuc = ` ${tutarYaz(plan.faiz - yeni.faiz)} daha az faiz ödersin.`;
     oneriler.push(`En çok harcadığın kategori ${enCok.kategori.ad}: ${tutarYaz(enCok.tutar)}. Bunun beşte birini her ay borca ayırırsan ${tutarYaz(kisinti)} eder.${sonuc}`);
+  }
+  const avans = acik.filter((b) => b.tur === 'avans');
+  if (avans.length) {
+    oneriler.push(`${avans.length > 1 ? 'Avans hesaplarına' : `“${avans[0].ad}” hesabına`} her gün yaklaşık ${tutarYaz(Math.round(aylikFaiz(avans) / 30))} faiz işliyor. Eline para geçtiği gün yatır, ay sonunu bekleme.`);
   }
   if (faiz > 0) oneriler.push('Bu borçlar bitene kadar karta yeni taksit eklememeye çalış; yeni borç planı uzatır.');
   if (acik.length > 1) oneriler.push('Bir borç kapanınca onun ödemesini harcamaya katma, sıradaki borca aktar. Plan bunu varsayıyor.');

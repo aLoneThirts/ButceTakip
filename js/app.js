@@ -1,6 +1,6 @@
 import {
-  KATEGORILER, tutarOku, tutarYaz, tutarKutuya, yerelTarih, tarihGecerli, gunEkle, gunFarki,
-  donemBul, durumHesapla, borcAyrilan, kategoriOzeti, aylikOdeme, gunlukSeri, sonDonemler, haftaGunleri,
+  KATEGORILER, EN_BUYUK_TUTAR, tutarOku, tutarYaz, tutarKutuya, yerelTarih, tarihGecerli, gunEkle, gunFarki,
+  donemBul, durumHesapla, borcAyrilan, borcFaizi, enAzOdeme, avansFaizi, kategoriOzeti, aylikOdeme, gunlukSeri, sonDonemler, haftaGunleri,
 } from './hesap.js';
 import {
   KASA, bosVeri, dogrula, yeniId, kasaOku, kasaYaz, kasaSil, kasaDegistir, oncekiVar, oncekiSil, oncekineDon,
@@ -14,7 +14,7 @@ import { $, el, goster, boyut, hataYeri, bildir, bildirimSil, gosterim, kisaTari
 import { sutunGrafik } from './grafik.js';
 import { kayitCiz, girisCiz, sifreDegistirFormu } from './giris.js';
 
-const SURUM = '4.1';
+const SURUM = '4.2';
 const KILIT_SURESI = 5 * 60_000; // Arka planda bu kadar kalınca yeniden şifre sorulur.
 const SEKMELER = ['bugun', 'ozet', 'grafik', 'borc', 'ayarlar'];
 const kapi = $('kapi'); // giriş, hesap oluşturma ve ilk kurulum
@@ -420,6 +420,38 @@ function grafikCiz(bugun) {
 
 const oranYaz = (oran) => `%${tutarKutuya(oran)}`;
 
+/** Avans hesabından para kullanmanın bedelini yazdıkça hesaplar. Bir şey kaydetmez. */
+function avansHesaplayici() {
+  const kutu = (deger, ornek) => el('input', { inputmode: 'decimal', autocomplete: 'off', value: deger, placeholder: ornek });
+  const kayitli = veri.borclar.find((b) => b.tur === 'avans');
+  const tutar = kutu('', '5.000');
+  const oran = kutu(kayitli ? tutarKutuya(kayitli.oran) : '', '4,08');
+  const gun = kutu('30', '30');
+  const sonuc = el('div', { class: 'avans-sonuc', 'aria-live': 'polite' });
+  const satir = (ad, deger) => el('div', { class: 'iki-uc' }, el('span', { class: 'ikincil' }, ad), el('strong', {}, tutarYaz(deger)));
+  const hesapla = () => {
+    const t = tutarOku(tutar.value);
+    const o = tutarOku(oran.value.replace('%', ''));
+    const g = /^\d{1,4}$/.test(gun.value.trim()) ? Number(gun.value) : 0;
+    if (!t || !o || o > 10_000 || !g) {
+      goster(sonuc, el('p', { class: 'ikincil' }, 'Tutarı, faizi ve gün sayısını yazınca bedelini görürsün.'));
+      return;
+    }
+    const toplam = avansFaizi(t, o, g);
+    const faiz = Math.round((toplam * 10) / 13);
+    goster(sonuc, satir('Faiz', faiz), satir('Vergiler (KKDF ve BSMV)', toplam - faiz), satir(`${g} gün sonra ödeyeceğin`, t + toplam),
+      el('p', {}, 'Bu parayı kullanmanın bedeli ', el('strong', {}, tutarYaz(toplam)), `, günde yaklaşık ${tutarYaz(avansFaizi(t, o, 1))}.`),
+      el('button', { type: 'button', class: 'normal', onclick: () => borcAc(null, { tur: 'avans', kalan: t, oran: o }) }, 'Avans borcum olarak ekle'));
+  };
+  for (const k of [tutar, oran, gun]) k.addEventListener('input', hesapla);
+  hesapla();
+  return el('section', { class: 'kart' }, el('h2', {}, 'Avans hesap hesapla'),
+    el('p', { class: 'ikincil' }, 'Avans hesap, ek hesap ve kredili mevduat hesabı aynı şeydir: hesabında para bitince bankanın kullandırdığı borç.'),
+    el('label', { class: 'alan' }, 'Kullandığın tutar', el('span', { class: 'tutar-kutusu' }, el('span', { 'aria-hidden': 'true' }, '₺'), tutar)),
+    el('div', { class: 'yan-yana' }, el('label', { class: 'alan' }, 'Aylık faiz (%)', oran), el('label', { class: 'alan' }, 'Kaç gün', gun)),
+    sonuc);
+}
+
 function borcCiz(bugun) {
   const { borclar, borcEk, borcYontemi, ayarlar, sabitler } = veri;
   const acik = borclar.filter((b) => b.kalan > 0);
@@ -428,8 +460,9 @@ function borcCiz(bugun) {
   if (!borclar.length) {
     goster(sayfa.borc, baslik,
       el('section', { class: 'kart' },
-        el('p', {}, 'Kredi kartı, kredi veya birine olan borcunu ekle. Uygulama hangi borcu önce kapatacağını ve ne zaman biteceğini hesaplasın.'),
-        ekleDugmesi));
+        el('p', {}, 'Kredi kartı, kredi, avans hesap veya birine olan borcunu ekle. Uygulama hangi borcu önce kapatacağını ve ne zaman biteceğini hesaplasın.'),
+        ekleDugmesi),
+      avansHesaplayici());
     return;
   }
 
@@ -443,7 +476,7 @@ function borcCiz(bugun) {
 
   const borcNotu = 'Bu ödeme Bugün ekranındaki harcama sınırından kendiliğinden düşülür.';
   const donem = donemBul(bugun, ayarlar.maasGunu);
-  const { planlanan, odenen } = borcAyrilan(veri, donem, null);
+  const { planlanan, odenen, bekleyen } = borcAyrilan(veri, donem, null);
   const oneri = acik.length ? odemeOnerisi(veri, bugun) : null;
   const odenenYaz = (b) => {
     const tutar = toplamTutar(veri.borcOdemeleri.filter((o) => o.borcId === b.id && o.tarih >= donem.bas && o.tarih <= donem.bit));
@@ -476,10 +509,14 @@ function borcCiz(bugun) {
 
   const borcSatiri = (b) => el('li', { class: 'borc-ogesi' }, el('button', { type: 'button', class: 'satir borc-satiri', onclick: () => borcAc(b) },
     el('span', { class: 'ad' }, b.ad,
-      el('small', {}, b.kalan === 0 ? 'Bitti 🎉' : `Aylık faiz ${oranYaz(b.oran)}, asgari ${tutarYaz(b.asgari)}${odenenYaz(b)}`)),
+      el('small', {}, b.kalan === 0 ? 'Bitti 🎉'
+        : b.tur === 'avans' ? `Aylık faiz ${oranYaz(b.oran)}, vergilerle günde ${tutarYaz(avansFaizi(b.kalan, b.oran, 1))} işliyor${odenenYaz(b)}`
+          : `Aylık faiz ${oranYaz(b.oran)}, asgari ${tutarYaz(b.asgari)}${odenenYaz(b)}`)),
     el('span', { class: 'tutar' }, tutarYaz(b.kalan)),
     el('span', { class: 'olcek', 'aria-hidden': 'true' }, boyut(el('span'), 'width', 1 - Math.min(1, b.kalan / b.ilk)))),
-  b.kalan > 0 ? el('button', { type: 'button', class: 'normal', 'aria-label': `${b.ad} için ödeme yaz`, onclick: () => odemeAc(b) }, 'Ödeme yaptım') : null);
+  el('div', { class: b.tur === 'avans' && b.kalan > 0 ? 'yan-yana' : '' },
+    b.kalan > 0 ? el('button', { type: 'button', class: 'normal', 'aria-label': `${b.ad} için ödeme yaz`, onclick: () => odemeAc(b) }, 'Ödeme yaptım') : null,
+    b.tur === 'avans' ? el('button', { type: 'button', class: 'normal', 'aria-label': `${b.ad} hesabından kullandığın parayı yaz`, onclick: () => odemeAc(b, true) }, 'Para kullandım') : null));
 
   goster(sayfa.borc, baslik,
     el('section', { class: 'kart' },
@@ -491,8 +528,8 @@ function borcCiz(bugun) {
       plan && yalnizAsgari && yalnizAsgari.ay > plan.ay
         ? el('p', { class: 'ikincil' }, `Yalnızca asgarileri ödesen ${yalnizAsgari.ay} ay sürer, ${tutarYaz(yalnizAsgari.faiz)} faiz ödersin.`) : null,
       plan && !yalnizAsgari ? el('p', { class: 'ikincil' }, 'Yalnızca asgarileri ödesen bu borç bitmez.') : null,
-      planlanan ? el('p', { class: 'ikincil' }, odenen >= planlanan ? `Bu dönemki borç ödemelerini tamamladın: ${tutarYaz(odenen)}.`
-        : `Bu dönem ödenecek: ${tutarYaz(planlanan - odenen)}.`) : null),
+      planlanan ? el('p', { class: 'ikincil' }, bekleyen === 0 ? `Bu dönemki borç ödemelerini tamamladın: ${tutarYaz(odenen)}.`
+        : `Bu dönem ödenecek: ${tutarYaz(bekleyen)}.`) : null),
 
     acik.length ? oneriKarti() : null,
     acik.length ? el('section', { class: 'kart' }, el('h2', {}, 'Borç danışmanına sor'),
@@ -500,7 +537,10 @@ function borcCiz(bugun) {
       el('button', { type: 'button', class: 'birincil', onclick: () => danismanAc(danismanBagi) }, 'Kendi sorunu yaz')) : null,
 
     el('section', { class: 'kart' }, el('h2', {}, 'Borçların'), el('ul', { class: 'liste' }, ...borclar.map(borcSatiri)),
-      el('p', { class: 'ikincil' }, 'Ödeme yapınca “Ödeme yaptım”a dokun. Ekstre gelince borca dokunup kalan tutarı ekstredekiyle düzelt.'), ekleDugmesi),
+      el('p', { class: 'ikincil' }, 'Ödeme yapınca “Ödeme yaptım”a dokun. Ekstre gelince borca dokunup kalan tutarı ekstredekiyle düzelt.'),
+      acik.some((b) => b.tur === 'avans') ? el('p', { class: 'uyari' }, 'Maaşın avans hesabının bağlı olduğu hesaba yatıyorsa banka borcunu maaşından kendiliğinden keser. Kestiği tutarı “Ödeme yaptım” ile yaz.') : null,
+      ekleDugmesi),
+    avansHesaplayici(),
 
     acik.length ? el('form', { class: 'kart', novalidate: true, onsubmit: ekKaydet },
       el('h2', {}, 'Her ay fazladan ne ayırabilirsin?'),
@@ -522,7 +562,7 @@ function borcCiz(bugun) {
 
     acik.length ? el('section', { class: 'kart' }, el('h2', {}, 'Öneriler'),
       el('ul', { class: 'oneriler' }, ...onerilerUret(veri, bugun).map((m) => el('li', {}, m))),
-      el('p', { class: 'ikincil' }, 'Yaklaşık hesaptır; vergi, ücret ve faiz değişikliği gerçek tutarı değiştirir. Finansal danışmanlık değildir.')) : null);
+      el('p', { class: 'ikincil' }, 'Yaklaşık hesaptır. Vergiler yalnızca avans hesapta eklenir; ücretler ve faiz değişikliği gerçek tutarı değiştirir. Finansal danışmanlık değildir.')) : null);
 }
 
 /* ---------- Ayarlar ---------- */
@@ -539,7 +579,6 @@ function ayarlarCiz(bugun) {
   const gelirHata = hataYeri();
   const eldekiHata = hataYeri();
   const { kalan, borc } = durumHesapla(veri, bugun);
-  const bekleyenBorc = Math.max(0, borc.planlanan - borc.odenen);
 
   const gelirKaydet = async (o) => {
     o.preventDefault();
@@ -615,7 +654,7 @@ function ayarlarCiz(bugun) {
     yapayZekaKarti(danismanBagi),
     el('form', { class: 'kart', novalidate: true, onsubmit: eldekiKaydet },
       el('h2', {}, 'Kalan parayı düzelt'),
-      el('p', { class: 'ikincil' }, `Uygulamaya göre borç ödemelerin için ayrılan ${tutarYaz(bekleyenBorc)} ile birlikte elinde ${tutarYaz(kalan + bekleyenBorc)} olmalı. Gerçekte farklıysa doğrusunu yaz; kayıtların silinmez.`),
+      el('p', { class: 'ikincil' }, `Uygulamaya göre borç ödemelerin için ayrılan ${tutarYaz(borc.bekleyen)} ile birlikte elinde ${tutarYaz(kalan + borc.bekleyen)} olmalı. Gerçekte farklıysa doğrusunu yaz; kayıtların silinmez.`),
       tutarAlani('Maaş gününe kadar harcayabileceğin para', 'eldeki', '', ELDEKI_ACIKLAMA), eldekiHata,
       el('button', { class: 'normal', type: 'submit' }, 'Kalan parayı güncelle')),
     el('section', { class: 'kart' }, el('h2', {}, 'Yedek'),
@@ -830,25 +869,44 @@ $('sabit-kapat').addEventListener('click', () => sabitPencere.close());
 /* ---------- Borç ödemesi penceresi ---------- */
 
 const odemePencere = $('odeme-penceresi');
-let odenenBorc = null;
+let odemeIsi = null; // { borc, kullanim: avans hesaptan yeni para kullanıldı mı }
 
-function odemeAc(borc) {
-  odenenBorc = borc;
-  $('odeme-baslik').textContent = `${borc.ad} ödemesi`;
-  $('odeme-tutar').value = tutarKutuya(Math.min(borc.asgari, borc.kalan) || borc.kalan);
-  $('odeme-not').textContent = `Kalan borç ${tutarYaz(borc.kalan)}. Yazdığın ödeme bundan düşülür. Planlanan ödeme harcama sınırından zaten düşüldüğü için sınırın değişmez.`;
+function odemeNotu() {
+  const { borc, kullanim } = odemeIsi;
+  if (!kullanim) {
+    return `Kalan borç ${tutarYaz(borc.kalan)}. Yazdığın ödeme bundan düşülür. Planladığın ödeme harcama sınırından zaten ayrıldı; ondan fazlasını ödersen sınırın fazlası kadar azalır.`;
+  }
+  const tutar = tutarOku($('odeme-tutar').value);
+  return `${tutar ? `Bu parayı 30 günde geri yatırırsan ${tutarYaz(avansFaizi(tutar, borc.oran, 30))} faiz ödersin. ` : ''}Bu para yeni borçtur, harcama sınırını artırmaz.`;
+}
+function odemeAc(borc, kullanim = false) {
+  odemeIsi = { borc, kullanim };
+  $('odeme-baslik').textContent = kullanim ? borc.ad : `${borc.ad} ödemesi`;
+  $('odeme-yazi').textContent = kullanim ? 'Ne kadar kullandın?' : 'Ne kadar ödedin?';
+  $('odeme-kaydet').textContent = kullanim ? 'Borcuma ekle' : 'Ödemeyi kaydet';
+  $('odeme-tutar').value = kullanim ? '' : tutarKutuya(enAzOdeme(borc) || borc.kalan);
+  $('odeme-not').textContent = odemeNotu();
   $('odeme-hata').textContent = '';
   odemePencere.showModal();
   $('odeme-tutar').select();
 }
+$('odeme-tutar').addEventListener('input', () => { $('odeme-not').textContent = odemeNotu(); });
 $('odeme-formu').addEventListener('submit', birKez(async () => {
   const hata = (m) => { $('odeme-hata').textContent = m; };
-  const { id, ad, kalan } = odenenBorc;
+  const { borc: { id, ad, kalan, ilk }, kullanim } = odemeIsi;
   const tutar = tutarOku($('odeme-tutar').value);
-  if (!tutar) { hata('Ödediğin tutarı yaz. Örnek: 2.500'); return; }
-  if (tutar > kalan) { hata(`Kalan borçtan fazla yazdın. En çok ${tutarYaz(kalan)} yazabilirsin.`); return; }
+  if (!tutar) { hata(`${kullanim ? 'Kullandığın' : 'Ödediğin'} tutarı yaz. Örnek: 2.500`); return; }
+  if (!kullanim && tutar > kalan) { hata(`Kalan borçtan fazla yazdın. En çok ${tutarYaz(kalan)} yazabilirsin.`); return; }
+  if (kullanim && kalan + tutar > EN_BUYUK_TUTAR) { hata('Bu tutar çok büyük.'); return; }
+  const kalaniOynat = (v, fark, yeniIlk = null) => v.borclar.map((b) => (b.id === id
+    ? { ...b, kalan: b.kalan + fark, ilk: yeniIlk ?? Math.max(b.ilk, b.kalan + fark) } : b));
+  if (kullanim) {
+    if (!await degistir((v) => ({ ...v, borclar: kalaniOynat(v, tutar) }))) { hata(YER_YOK); return; }
+    odemePencere.close();
+    bildir(`${ad} borcun ${tutarYaz(kalan + tutar)} oldu.`, { ad: 'Geri al', yap: () => degistir((v) => ({ ...v, borclar: kalaniOynat(v, -tutar, ilk) })) });
+    return;
+  }
   const odeme = { id: yeniId(), borcId: id, tutar, tarih: yerelTarih(), olusturma: Date.now() };
-  const kalaniOynat = (v, fark) => v.borclar.map((b) => (b.id === id ? { ...b, kalan: b.kalan + fark } : b));
   const oldu = await degistir((v) => ({ ...v, borclar: kalaniOynat(v, -tutar), borcOdemeleri: [...v.borcOdemeleri, odeme] }));
   if (!oldu) { hata(YER_YOK); return; }
   odemePencere.close();
@@ -864,41 +922,66 @@ $('odeme-kapat').addEventListener('click', () => odemePencere.close());
 const borcPencere = $('borc-penceresi');
 let duzenlenenBorc = null;
 
-function borcAc(borc = null) {
+const borcTuru = () => $('borc-formu').elements['borc-tur'].value;
+
+/** Türe göre soruları ve avans hesabın bedelini yazar. */
+function borcFormuYaz() {
+  const avans = borcTuru() === 'avans';
+  $('borc-kalan-yazi').textContent = avans ? 'Şu an kullandığın tutar' : 'Kalan borç';
+  $('borc-asgari-yazi').textContent = avans ? 'Her ay ödeyeceğin' : 'Aylık en az ödeme';
+  $('borc-ad').placeholder = avans ? 'Avans hesap' : 'Örn. Kredi kartı';
+  $('borc-asgari').placeholder = avans ? 'İsteğe bağlı' : '';
+  $('borc-oran').placeholder = avans ? '4,08' : '0';
+  $('borc-not').textContent = avans
+    ? 'Tutarı, bankanın uygulamasında eksi görünen bakiyeden yaz. Faizi avans hesap ayrıntısında bulursun; vergileri uygulama ekler. Aylık ödemeyi boş bırakırsan en az faizi kadar ayrılır. Taksitli avans kullandıysan soldaki türü seç.'
+    : 'Faizi kart ekstrende veya kredi sözleşmende bulursun. Birine olan faizsiz borçta boş bırak.';
+  const kalan = tutarOku($('borc-kalan').value);
+  const oran = tutarOku($('borc-oran').value.replace('%', ''));
+  $('borc-maliyet').textContent = avans && kalan && oran && oran <= 10_000
+    ? `Bu borca günde ${tutarYaz(avansFaizi(kalan, oran, 1))}, ayda ${tutarYaz(avansFaizi(kalan, oran, 30))} faiz işler (vergiler dahil).` : '';
+}
+$('borc-formu').addEventListener('input', borcFormuYaz);
+
+function borcAc(borc = null, taslak = null) {
   duzenlenenBorc = borc;
   $('borc-formu').reset();
   $('borc-baslik').textContent = borc ? 'Borcu güncelle' : 'Borç ekle';
   $('borc-hata').textContent = '';
   $('borc-sil').hidden = !borc;
-  if (borc) {
-    $('borc-ad').value = borc.ad;
-    $('borc-kalan').value = tutarKutuya(borc.kalan);
-    $('borc-oran').value = tutarKutuya(borc.oran);
-    $('borc-asgari').value = tutarKutuya(borc.asgari);
+  const dolu = borc ?? taslak;
+  if (dolu) {
+    $('borc-formu').elements['borc-tur'].value = dolu.tur;
+    $('borc-ad').value = dolu.ad ?? '';
+    $('borc-kalan').value = tutarKutuya(dolu.kalan);
+    $('borc-oran').value = tutarKutuya(dolu.oran);
+    $('borc-asgari').value = dolu.asgari ? tutarKutuya(dolu.asgari) : '';
   }
+  borcFormuYaz();
   borcPencere.showModal();
   $(borc ? 'borc-kalan' : 'borc-ad').focus();
 }
 
 $('borc-formu').addEventListener('submit', birKez(async () => {
   const hata = (m) => { $('borc-hata').textContent = m; };
-  const ad = $('borc-ad').value.trim();
+  const tur = borcTuru();
+  const avans = tur === 'avans';
+  const ad = $('borc-ad').value.trim() || (avans ? 'Avans hesap' : '');
   const kalan = tutarOku($('borc-kalan').value);
   const oranMetni = $('borc-oran').value.replace('%', '').trim();
   const oran = oranMetni === '' ? 0 : tutarOku(oranMetni); // "4,25" -> 425
-  const asgari = tutarOku($('borc-asgari').value);
+  const asgari = avans && $('borc-asgari').value.trim() === '' ? 0 : tutarOku($('borc-asgari').value);
   const eski = duzenlenenBorc;
   if (!ad) { hata('Borcun adını yaz. Örnek: Kredi kartı'); return; }
-  if (kalan === null || (!eski && kalan === 0)) { hata('Kalan borcu yaz. Örnek: 20.000'); return; }
-  if (oran === null || oran > 10_000) { hata('Aylık faizi yüzde olarak yaz. Örnek: 4,25'); return; }
-  if (!asgari) { hata('Her ay ödediğin en az tutarı yaz.'); return; }
-  const borc = { id: eski?.id ?? yeniId(), ad, ilk: Math.max(eski?.ilk ?? 0, kalan), kalan, oran, asgari };
+  if (kalan === null || (!eski && kalan === 0)) { hata(`${avans ? 'Kullandığın tutarı' : 'Kalan borcu'} yaz. Örnek: 20.000`); return; }
+  if (oran === null || oran > 10_000 || (avans && oran === 0)) { hata('Aylık faizi yüzde olarak yaz. Örnek: 4,25'); return; }
+  if (asgari === null || (!avans && asgari === 0)) { hata(avans ? 'Aylık ödemeyi rakamla yaz veya boş bırak.' : 'Her ay ödediğin en az tutarı yaz.'); return; }
+  const borc = { id: eski?.id ?? yeniId(), ad, tur, ilk: Math.max(eski?.ilk ?? 0, kalan), kalan, oran, asgari };
   const oldu = await degistir((v) => ({
     ...v, borclar: eski ? v.borclar.map((b) => (b.id === borc.id ? borc : b)) : [...v.borclar, borc],
   }));
   if (!oldu) { hata(YER_YOK); return; }
   borcPencere.close();
-  bildir(kalan === 0 ? `${ad} bitti, tebrikler!` : `${ad} kaydedildi. Ödemesi harcama sınırına eklendi.`);
+  bildir(kalan === 0 ? `${ad} bitti, tebrikler!` : `${ad} kaydedildi. Aylık ödemesi harcama sınırından düşüldü.`);
 }));
 
 $('borc-sil').addEventListener('click', async () => {
