@@ -60,12 +60,13 @@ const SURUM_2 = { ...SURUM_1, surum: 2, borclar: ornek().borclar, borcEk: 5000, 
 test('eski sürümlerin kayıtları eksiksiz yeni biçime çevrilir', () => {
   const depo = sahteDepo();
   depo.setItem('butce-takip', JSON.stringify(SURUM_1));
-  const ortak = { ...bosVeri(), ...SURUM_1, surum: 4, baslangic: { ...SURUM_1.baslangic, borcDahil: false }, sabitler: [{ id: 's1', ad: 'Kira', tutar: 900_000, gun: null, odenen: null }] };
+  const ortak = { ...bosVeri(), ...SURUM_1, surum: 5, baslangic: { ...SURUM_1.baslangic, borcDahil: false }, sabitler: [{ id: 's1', ad: 'Kira', tutar: 900_000, gun: null, odenen: null }] };
   assert.deepEqual(acikVeriOku(depo).deger, ortak);
   assert.deepEqual(dogrula(SURUM_2), { ...ortak, borclar: ornek().borclar, borcEk: 5000, borcYontemi: 'kucuk' });
   const { borcOdemeleri, ai, ...surum3 } = ornek();
   const { borcDahil, ...eskiBaslangic } = surum3.baslangic;
   assert.deepEqual(dogrula({ ...surum3, surum: 3, baslangic: eskiBaslangic }), { ...ornek(), baslangic: { ...eskiBaslangic, borcDahil: false }, borcOdemeleri: [], ai: null });
+  assert.deepEqual(dogrula({ ...ornek(), surum: 4 }), { ...ornek(), ai: null });
 });
 
 test('bozuk kayıt silinmez, kenara alınır', () => {
@@ -92,7 +93,7 @@ test('yedek dosyaları okunur, geçersizler reddedilir', async () => {
   assert.deepEqual(yedekOku(JSON.stringify(ornek())), { veri: ornek() });
   const boz = (f) => { const v = ornek(); f(v); return v; };
   for (const v of [
-    null, {}, [], { surum: 5 }, bosVeri(),
+    null, {}, [], { surum: 6 }, bosVeri(),
     boz((x) => { x.ayarlar.maasGunu = 32; }),
     boz((x) => { x.ayarlar.gelir = '4000'; }),
     boz((x) => { x.kayitlar[0].tutar = 1.5; }),

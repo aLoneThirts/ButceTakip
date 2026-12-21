@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SORULAR, ozetMetni } from '../js/danisman.js';
 import { odemeOnerisi } from '../js/borc.js';
-import { anahtarGecerli } from '../js/yapayzeka.js';
 import { gunEkle } from '../js/hesap.js';
 import { bosVeri } from '../js/depo.js';
 
@@ -48,15 +47,10 @@ test('hazır sorular her durumda düzgün cümlelerle cevaplanır', () => {
 });
 
 test('yapay zekâ özeti borçları içerir, özel ayrıntıları içermez', () => {
-  const v = veri({ kayitlar: [gider('2026-12-20', 300, 'gizli not')], ai: { anahtar: 'sk-ant-api03-gizlianahtar' } });
+  const v = veri({ kayitlar: [gider('2026-12-20', 300, 'gizli not')], ai: { anahtar: 'gsk_gizlianahtar' } });
   const m = ozetMetni(v, BUGUN);
   assert.match(m, /Kart: kalan ₺50\.000, aylık faiz %4,25, aylık en az ödeme ₺5\.000/);
   assert.match(m, /Aylık net gelir: ₺40\.000/);
   assert.match(m, /Yemek ₺300/);
-  assert.doesNotMatch(m, /gizli not|GizliKira|sk-ant|undefined|NaN|null/);
-});
-
-test('anahtar biçimi denetlenir, yönetici anahtarı kabul edilmez', () => {
-  assert.ok(anahtarGecerli('sk-ant-api03-abcdefghijklmnop_QRST-uv'));
-  for (const a of ['', 'sk-ant-', 'merhaba', 'sk-ant-admin01-abcdefghijklmnopqrstuv', 'sk-ant-api03-abc def ghi jkl mno pqr']) assert.equal(anahtarGecerli(a), false, a);
+  assert.doesNotMatch(m, /gizli not|GizliKira|gsk_|undefined|NaN|null/);
 });

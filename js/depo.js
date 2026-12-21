@@ -7,7 +7,7 @@ const ONCEKI = 'butce-takip-kasa-onceki'; // yedek yüklenirken bir önceki kasa
 const ACIK = 'butce-takip'; // ilk sürümün şifresiz kaydı
 
 export const bosVeri = () => ({
-  surum: 4,
+  surum: 5,
   ayarlar: null, // { gelir, maasGunu }
   baslangic: null, // { tarih, zaman, tutar, borcDahil: borç ödemeleri bu tutardan önceden düşüldü mü }
   sabitler: [], // { id, ad, tutar, gun: ayın kaçında ödenir | null, odenen: son ödendi işareti | null }
@@ -19,7 +19,7 @@ export const bosVeri = () => ({
   limitler: {}, // { kategori: dönemlik en çok tutar }
   hizli: [], // { id, ad, tutar, kategori }
   yedek: { tarih: null, ertele: null },
-  ai: null, // { anahtar } — kullanıcının kendi Claude anahtarı; null ise yapay zekâ kapalı
+  ai: null, // { anahtar } — kullanıcının kendi Groq anahtarı; null ise yapay zekâ kapalı
 });
 
 // crypto.randomUUID yalnızca https'te var; bu her yerde çalışır.
@@ -31,13 +31,14 @@ const metin = (s, uzunluk) => typeof s === 'string' && s.length <= uzunluk;
 /** Verinin biçimini denetler ve yalnızca bilinen alanları alır; bozuksa hata verir. Eski sürümleri yeniye çevirir. */
 export function dogrula(v) {
   const sart = (kosul) => { if (!kosul) throw new Error('Geçersiz bütçe verisi'); };
-  sart(v && typeof v === 'object' && [1, 2, 3, 4].includes(v.surum));
+  sart(v && typeof v === 'object' && [1, 2, 3, 4, 5].includes(v.surum));
   if (v.surum === 1) v = { ...v, borclar: [], borcEk: 0, borcYontemi: 'faiz' };
   if (v.surum <= 2) {
     v = { ...v, limitler: {}, hizli: [], yedek: { tarih: null, ertele: null } };
     if (Array.isArray(v.sabitler)) v.sabitler = v.sabitler.map((s) => ({ ...s, gun: null, odenen: null }));
   }
   if (v.surum <= 3) v = { ...v, borcOdemeleri: [], ai: null, baslangic: v.baslangic && { ...v.baslangic, borcDahil: false } };
+  if (v.surum === 4) v = { ...v, ai: null }; // O sürümdeki anahtar başka bir hizmetindi, Groq'a gönderilmemeli
   const kategoriVar = (id) => KATEGORILER.some((c) => c.id === id);
   const tarihVeyaBos = (t) => t === null || tarihGecerli(t);
   sart(Array.isArray(v.hizli) && v.limitler && typeof v.limitler === 'object');
@@ -91,7 +92,7 @@ export function dogrula(v) {
     return { id: h.id, ad: h.ad, tutar: h.tutar, kategori: h.kategori };
   });
   return {
-    surum: 4, ayarlar, baslangic, sabitler, kayitlar, borclar, borcOdemeleri, borcEk: v.borcEk, borcYontemi: v.borcYontemi,
+    surum: 5, ayarlar, baslangic, sabitler, kayitlar, borclar, borcOdemeleri, borcEk: v.borcEk, borcYontemi: v.borcYontemi,
     limitler, hizli, yedek: { tarih: v.yedek.tarih, ertele: v.yedek.ertele },
     ai: v.ai && { anahtar: v.ai.anahtar },
   };

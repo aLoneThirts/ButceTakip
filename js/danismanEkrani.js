@@ -1,23 +1,21 @@
-// Borç danışmanı penceresi. Hazır sorular telefonda cevaplanır; yazılan sorular, yapay zekâ açıksa Claude'a gider.
+// Borç danışmanı penceresi. Hazır sorular telefonda cevaplanır; yazılan sorular, yapay zekâ açıksa Groq'a gider.
 // bag: { veri(), bugun(), anahtarKaydet(anahtar | null) }
 import { $, el, goster, hataYeri, bildir } from './dom.js';
 import { SORULAR, ozetMetni } from './danisman.js';
-import { anahtarGecerli, hataMetni, sor } from './yapayzeka.js';
+import { anahtarGecerli, hataMetni, sadeMetin, sor } from './yapayzeka.js';
 
 const pencere = $('danisman-penceresi');
 const konusma = $('konusma');
 const alt = $('danisman-alt');
 
 // Konuşma yalnızca bellekte durur; uygulama kilitlenince silinir.
-let mesajlar = [];
-let sonOzet = null;
+let mesajlar = []; // önceki sorular ve cevaplar
 let suren = null; // AbortController
 
 function sifirla() {
   suren?.abort();
   suren = null;
   mesajlar = [];
-  sonOzet = null;
   konusma.replaceChildren();
 }
 export function danismanKapat() {
@@ -46,13 +44,10 @@ function hazirCevap(bag, id) {
   sonaKay();
 }
 
-const dolarYaz = (d) => (d < 0.01 ? '1 sentten az' : `yaklaşık ${Math.round(d * 100)} sent`);
-
 async function gonder(bag, soru) {
-  const ozet = ozetMetni(bag.veri(), bag.bugun());
-  // Özet yalnızca ilk soruda ve değiştiğinde eklenir; önceki mesajlar hiç değiştirilmez.
-  const icerik = ozet === sonOzet ? soru : `Uygulamanın hazırladığı güncel özet:\n${ozet}\n\nSorum: ${soru}`;
-  const yeni = [...mesajlar, { role: 'user', content: icerik }];
+  // Güncel özet yalnızca yeni soruya eklenir; ücretsiz sınır dolmasın diye son iki soru-cevap gönderilir.
+  const icerik = `Uygulamanın hazırladığı güncel özet:\n${ozetMetni(bag.veri(), bag.bugun())}\n\nSorum: ${soru}`;
+  const yeni = [...mesajlar.slice(-4), { role: 'user', content: icerik }];
   const benim = new AbortController();
   suren = benim;
   altCiz(bag);
@@ -61,7 +56,6 @@ async function gonder(bag, soru) {
   const kaynak = el('p', { class: 'kaynak' }, 'Yapay zekâ cevaplıyor');
   konusma.append(el('div', { class: 'cevap-balonu' }, metin, kaynak));
   sonaKay();
-  const sade = (m) => m.replaceAll('**', '');
   let gelen = '';
   try {
     const { anahtar } = bag.veri().ai;
@@ -71,23 +65,22 @@ async function gonder(bag, soru) {
         if (benim.signal.aborted) return;
         const altta = konusma.scrollHeight - konusma.scrollTop - konusma.clientHeight < 80;
         gelen = hepsi;
-        metin.textContent = sade(hepsi);
+        metin.textContent = sadeMetin(hepsi);
         if (altta) sonaKay(); // Kullanıcı yukarı kaydırıp okuyorsa yeri değişmesin
       },
     });
     if (benim.signal.aborted) throw new DOMException('', 'AbortError');
-    if (c.durma === 'refusal' || !c.metin.trim()) {
+    if (!c.metin.trim()) {
       metin.textContent = 'Yapay zekâ bu soruyu cevaplamadı. Soruyu başka türlü yazmayı dene.';
       kaynak.textContent = '';
       return;
     }
-    mesajlar = [...yeni, { role: 'assistant', content: c.icerik }];
-    sonOzet = ozet;
-    metin.textContent = sade(c.metin);
-    kaynak.textContent = `${c.durma === 'max_tokens' ? 'Cevap uzun olduğu için yarıda kesildi. ' : ''}Yapay zekâ cevabı, yanılabilir. Ücreti ${dolarYaz(c.dolar)}.`;
+    mesajlar.push({ role: 'user', content: soru }, { role: 'assistant', content: c.metin });
+    metin.textContent = sadeMetin(c.metin);
+    kaynak.textContent = `${c.yarim ? 'Cevap uzun olduğu için yarıda kesildi. ' : ''}Yapay zekâ cevabı, yanılabilir. Tutarları Borçlar ekranından kontrol et.`;
   } catch (h) {
-    const m = benim.signal.aborted ? null : await hataMetni(h);
-    metin.textContent = gelen ? sade(gelen) : m ?? 'Durduruldu.';
+    const m = benim.signal.aborted ? null : hataMetni(h);
+    metin.textContent = gelen ? sadeMetin(gelen) : m ?? 'Durduruldu.';
     kaynak.textContent = gelen ? `Cevap yarıda kaldı. ${m ?? 'Durdurdun.'}` : '';
     metin.classList.toggle('hata', !gelen && m !== null);
   } finally {
@@ -125,7 +118,7 @@ function altCiz(bag, taslak = '') {
 }
 
 function kurulum(bag, bitti) {
-  const kutu = el('input', { type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'sk-ant-…' });
+  const kutu = el('input', { type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'gsk_…' });
   const onay = el('input', { type: 'checkbox' });
   const hata = hataYeri();
   return el('form', {
@@ -133,21 +126,20 @@ function kurulum(bag, bitti) {
     onsubmit: async (o) => {
       o.preventDefault();
       const anahtar = kutu.value.trim();
-      if (!anahtarGecerli(anahtar)) { hata.textContent = 'Anahtar “sk-ant-” ile başlamalı. Tamamını kopyaladığından emin ol.'; return; }
+      if (!anahtarGecerli(anahtar)) { hata.textContent = 'Anahtar “gsk_” ile başlamalı. Tamamını kopyaladığından emin ol.'; return; }
       if (!onay.checked) { hata.textContent = 'Devam etmek için bilgilerin gönderileceğini onayla.'; return; }
       if (!await bag.anahtarKaydet(anahtar)) { hata.textContent = 'Anahtar kaydedilemedi.'; return; }
       bildir('Yapay zekâ açıldı');
       bitti();
     },
   },
-  el('p', { class: 'ikincil' }, 'Claude’a bağlanmak için kendi anahtarın gerekir. Ücretlidir, soru başına genelde birkaç sent tutar.'),
+  el('p', { class: 'ikincil' }, 'Groq’un ücretsiz hesabıyla çalışır, kart bilgisi girme. Günde yaklaşık 100 soru sorabilirsin.'),
   el('ol', { class: 'adimlar' },
-    el('li', {}, 'Tarayıcıda platform.claude.com adresini aç, hesap oluştur.'),
-    el('li', {}, 'Billing bölümünden küçük bir kredi yükle, otomatik yüklemeyi kapalı tut.'),
-    el('li', {}, 'API keys bölümünde Create key’e dokun. Scope olarak bir çalışma alanı (workspace) seç, bir bitiş tarihi ver.'),
+    el('li', {}, 'Tarayıcıda console.groq.com/keys adresini aç, ücretsiz hesap oluştur.'),
+    el('li', {}, 'Create API Key’e dokun, ad olarak Bütçe yaz.'),
     el('li', {}, 'Anahtarı kopyalayıp buraya yapıştır. Kimseyle paylaşma.')),
-  el('label', { class: 'alan' }, 'Claude anahtarın', kutu, el('small', {}, 'Kayıtlarınla birlikte şifrelenip telefonda durur.')),
-  el('label', { class: 'onay' }, onay, el('span', {}, 'Soru gönderdiğimde gelirimin, borçlarımın (adlarıyla) ve harcama özetimin Anthropic’e gideceğini kabul ediyorum.')),
+  el('label', { class: 'alan' }, 'Groq anahtarın', kutu, el('small', {}, 'Kayıtlarınla birlikte şifrelenip telefonda durur.')),
+  el('label', { class: 'onay' }, onay, el('span', {}, 'Soru gönderdiğimde gelirimin, borçlarımın (adlarıyla) ve harcama özetimin Groq’a gideceğini kabul ediyorum.')),
   hata, el('button', { type: 'submit', class: 'normal' }, 'Yapay zekâyı aç'));
 }
 
@@ -156,14 +148,14 @@ export function yapayZekaKarti(bag) {
   const acik = bag.veri().ai !== null;
   return el('section', { class: 'kart' }, el('h2', {}, 'Yapay zekâ'),
     el('p', { class: 'ikincil' }, acik
-      ? 'Açık. Bilgilerin yalnızca sen soru gönderince Anthropic’e gider. Hesap adın, notların ve tek tek kayıtların gönderilmez.'
+      ? 'Açık. Bilgilerin yalnızca sen soru gönderince Groq’a gider. Hesap adın, notların ve tek tek kayıtların gönderilmez.'
       : 'Kapalı. Hiçbir bilgi telefondan çıkmaz. Açmak için Borçlar ekranında “Kendi sorunu yaz”a dokun.'),
     acik ? el('button', {
       type: 'button', class: 'tehlike',
       onclick: async () => {
         if (!confirm('Yapay zekâ kapatılsın ve anahtar bu telefondan silinsin mi?')) return;
         sifirla();
-        if (await bag.anahtarKaydet(null)) bildir('Anahtar bu telefondan silindi. Claude Console’dan da silebilirsin.');
+        if (await bag.anahtarKaydet(null)) bildir('Anahtar bu telefondan silindi. console.groq.com/keys adresinden de silebilirsin.');
       },
     }, 'Kapat ve anahtarı sil') : null);
 }

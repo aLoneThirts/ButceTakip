@@ -14,7 +14,7 @@ import { $, el, goster, boyut, hataYeri, bildir, bildirimSil, gosterim, kisaTari
 import { sutunGrafik } from './grafik.js';
 import { kayitCiz, girisCiz, sifreDegistirFormu } from './giris.js';
 
-const SURUM = '4.0';
+const SURUM = '4.1';
 const KILIT_SURESI = 5 * 60_000; // Arka planda bu kadar kalınca yeniden şifre sorulur.
 const SEKMELER = ['bugun', 'ozet', 'grafik', 'borc', 'ayarlar'];
 const kapi = $('kapi'); // giriş, hesap oluşturma ve ilk kurulum
@@ -97,6 +97,7 @@ function girisEkrani() {
         }
         try {
           girisYap(acilan.oturum, dogrula(acilan.veri));
+          if (acilan.veri.surum !== veri.surum) degistir((v) => ({ ...v })); // Yeni biçim hemen kaydedilsin, eski anahtar kasada kalmasın
         } catch {
           return 'Şifre doğru ama kayıtlar okunamadı. Yedeğin varsa onu geri yükle.';
         }
