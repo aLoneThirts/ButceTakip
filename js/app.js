@@ -7,11 +7,13 @@ import {
   acikVeriOku, acikVeriSil, yedekOku,
 } from './depo.js';
 import { oturumOlustur, kasaAc, kasaKapat } from './kasa.js';
+import { limitDurumu, limitYazisi, yaklasanOdemeler, yedekHatirlatmasi, yedekErteleme } from './hatirlat.js';
 import { YONTEMLER, borcPlani, onerilerUret } from './borc.js';
 import { $, el, goster, boyut, hataYeri, bildir, bildirimSil, gosterim, kisaTarih, donemAdi, gunAdi, ayAdi } from './dom.js';
 import { sutunGrafik } from './grafik.js';
 import { kayitCiz, girisCiz, sifreDegistirFormu } from './giris.js';
 
+const SURUM = '3.0';
 const KILIT_SURESI = 5 * 60_000; // Arka planda bu kadar kalınca yeniden şifre sorulur.
 const SEKMELER = ['bugun', 'ozet', 'grafik', 'borc', 'ayarlar'];
 const kapi = $('kapi'); // giriş, hesap oluşturma ve ilk kurulum
@@ -125,9 +127,19 @@ async function hesapAc(ad, sifre, ilkVeri) {
 
 /* ---------- Ortak parçalar ---------- */
 
+/** Bu dönem maaş yerine "eldeki para" mı kullanılıyor? O tutardan sabit gider ve borç ayrıca düşülmez. */
+const baslangicDonemi = (bugun) => veri.baslangic?.tarih >= donemBul(bugun, veri.ayarlar.maasGunu).bas;
+const kategoriBul = (id) => KATEGORILER.find((c) => c.id === id);
+const kategoriAdi = (id) => kategoriBul(id).ad;
+/** Harcama yazıldıktan sonra kategori limiti dolmak üzereyse söylenecek cümle. */
+function limitUyarisi(kategori) {
+  const d = limitDurumu(veri, yerelTarih()).find((l) => l.kategori.id === kategori);
+  return d?.uyar ? limitYazisi(d) : '';
+}
+
 function kayitSatiri(k, altYazi) {
   const gelir = k.tur === 'gelir';
-  const kategori = KATEGORILER.find((c) => c.id === k.kategori);
+  const kategori = kategoriBul(k.kategori);
   const alt = [k.not, altYazi].filter(Boolean).join(' · ');
   return el('li', {}, el('button', { type: 'button', class: 'satir', onclick: () => kayitAc(k) },
     el('span', { 'aria-hidden': 'true' }, gelir ? '💰' : kategori.simge),
@@ -156,40 +168,25 @@ function gelirFormuOku() {
   return { ayarlar: { gelir, maasGunu } };
 }
 
-/** Sabit gider eklenince ekran yeniden kurulur; diğer kutulara yazılanlar kaybolmasın. */
+/** Sabit gider değişince ekran yeniden kurulur; diğer kutulara yazılanlar kaybolmasın. */
 async function yazilanlariKoru(yap) {
-  const kutular = ['gelir', 'maas-gunu', 'eldeki'];
-  const degerler = kutular.map((id) => $(id).value);
-  await yap();
-  kutular.forEach((id, i) => { if ($(id)) $(id).value = degerler[i]; });
+  const yazilan = [...document.querySelectorAll('.sayfa input[id]')].map((k) => [k.id, k.value]);
+  const sonuc = await yap();
+  for (const [id, deger] of yazilan) if ($(id)) $(id).value = deger;
+  return sonuc;
 }
 
 /** degisti: listeyi alıp yenisini döndüren işlevle çağrılır. */
 function sabitGiderler(liste, degisti) {
-  const hata = hataYeri();
-  const ad = el('input', { 'aria-label': 'Giderin adı', placeholder: 'Örn. Kira', maxlength: '40', autocomplete: 'off' });
-  const tutar = el('input', { 'aria-label': 'Aylık tutarı', placeholder: 'Aylık tutar', inputmode: 'decimal', autocomplete: 'off' });
-  const satir = (s) => el('div', { class: 'sabit' },
-    el('span', { class: 'ad' }, s.ad), el('span', { class: 'tutar' }, tutarYaz(s.tutar)),
-    el('button', {
-      type: 'button', class: 'yazi-dugme', 'aria-label': `${s.ad} giderini sil`,
-      onclick: () => yazilanlariKoru(() => degisti((l) => l.filter((x) => x.id !== s.id))),
-    }, 'Sil'));
+  const satir = (s) => el('li', {}, el('button', { type: 'button', class: 'satir sabit-satiri', onclick: () => sabitAc(s, degisti) },
+    el('span', { class: 'ad' }, s.ad, el('small', {}, s.gun ? `Her ayın ${s.gun}. günü` : 'Ödeme günü yok')),
+    el('span', { class: 'tutar' }, tutarYaz(s.tutar))));
   return el('section', { class: 'kart' },
     el('h2', {}, 'Her ay sabit giderler'),
     el('p', { class: 'ikincil' }, 'Kira, fatura, abonelik gibi. Kredi ve kart borçlarını buraya değil, Borçlar ekranına yaz.'),
-    liste.length ? el('div', {}, ...liste.map(satir),
-      el('div', { class: 'sabit' }, el('strong', {}, 'Toplam'), el('span', { class: 'tutar' }, tutarYaz(toplamTutar(liste))))) : null,
-    el('form', {
-      class: 'sabit-ekle', novalidate: true, onsubmit: (o) => {
-        o.preventDefault();
-        const t = tutarOku(tutar.value);
-        if (!ad.value.trim() || !t) { hata.textContent = 'Giderin adını ve tutarını yaz.'; return; }
-        const yeni = { id: yeniId(), ad: ad.value.trim(), tutar: t };
-        yazilanlariKoru(() => degisti((l) => [...l, yeni]));
-      },
-    }, ad, tutar, el('button', { class: 'normal', type: 'submit' }, 'Sabit gider ekle')),
-    hata);
+    liste.length ? el('ul', { class: 'liste' }, ...liste.map(satir)) : null,
+    liste.length ? el('div', { class: 'iki-uc' }, el('strong', {}, 'Toplam'), el('strong', {}, tutarYaz(toplamTutar(liste)))) : null,
+    el('button', { type: 'button', class: 'normal', onclick: () => sabitAc(null, degisti) }, 'Sabit gider ekle'));
 }
 
 /* ---------- İlk kurulum ---------- */
@@ -239,6 +236,54 @@ function bugunMesaji(d, bugun) {
   };
 }
 
+function hizliEkle(h) {
+  const kayit = {
+    id: yeniId(), tur: 'gider', tutar: h.tutar, kategori: h.kategori,
+    not: h.ad === kategoriAdi(h.kategori) ? '' : h.ad, tarih: yerelTarih(), olusturma: Date.now(),
+  };
+  return degistir((v) => ({ ...v, kayitlar: [...v.kayitlar, kayit] })).then((oldu) => {
+    if (oldu) bildir(`${h.ad} ${tutarYaz(h.tutar)} eklendi. ${limitUyarisi(h.kategori)}`, { ad: 'Geri al', yap: () => kayitSil(kayit) });
+  });
+}
+
+function odendi(sabit, bugun) {
+  const isaretle = (odenen) => degistir((v) => ({ ...v, sabitler: v.sabitler.map((s) => (s.id === sabit.id ? { ...s, odenen } : s)) }));
+  return isaretle(bugun).then((oldu) => {
+    if (oldu) bildir(`${sabit.ad} ödendi olarak işaretlendi.`, { ad: 'Geri al', yap: () => isaretle(sabit.odenen) });
+  });
+}
+
+function odemeSatiri({ sabit, tarih, kalanGun }, bugun) {
+  const ne = kalanGun < 0 ? `Günü geçti (${kisaTarih(tarih)})` : kalanGun === 0 ? 'Bugün' : kalanGun === 1 ? 'Yarın' : `${kalanGun} gün sonra (${kisaTarih(tarih)})`;
+  return el('li', { class: 'odeme' },
+    el('span', {}, `${sabit.ad} `, el('strong', {}, tutarYaz(sabit.tutar)), el('small', { class: kalanGun < 0 ? 'gecti' : null }, ne)),
+    el('button', { type: 'button', class: 'normal', 'aria-label': `${sabit.ad} ödendi`, onclick: () => odendi(sabit, bugun) }, 'Ödedim'));
+}
+
+/** Bugün ekranında özet kartının altındaki hızlı kayıt, uyarı ve hatırlatmalar. */
+function hatirlatmalar(bugun) {
+  const limitler = limitDurumu(veri, bugun).filter((d) => d.uyar);
+  const odemeler = yaklasanOdemeler(veri, bugun);
+  const yedek = yedekHatirlatmasi(veri, bugun);
+  return [
+    veri.hizli.length ? el('section', {}, el('h2', { class: 'gizli' }, 'Hızlı kayıt'),
+      el('div', { class: 'hizli' }, ...veri.hizli.map((h) => el('button', { type: 'button', onclick: birKez(() => hizliEkle(h)) },
+        `${kategoriBul(h.kategori).simge} ${h.ad} `, el('strong', {}, tutarYaz(h.tutar)))))) : null,
+    limitler.length ? el('section', { class: 'kart' }, el('h2', {}, 'Kategori limitleri'),
+      el('ul', { class: 'uyarilar' }, ...limitler.map((l) => el('li', { class: l.kalan <= 0 ? 'asildi' : null },
+        `${l.kalan <= 0 ? '⚠️' : l.kategori.simge} ${limitYazisi(l)}`,
+        el('div', { class: 'olcek', 'aria-hidden': 'true' }, boyut(el('span'), 'width', Math.min(1, l.harcanan / l.limit))))))) : null,
+    odemeler.length ? el('section', { class: 'kart' }, el('h2', {}, 'Yaklaşan ödemeler'),
+      el('ul', { class: 'uyarilar' }, ...odemeler.map((o) => odemeSatiri(o, bugun))),
+      el('p', { class: 'ikincil' }, baslangicDonemi(bugun) ? 'Kalan paranı yazarken bu ödemeleri düşmüş olmalısın. Düşmediysen Ayarlar’dan düzelt.' : 'Bu tutarlar günlük sınırından zaten düşülmüş durumda.')) : null,
+    yedek ? el('section', { class: 'kart' }, el('h2', {}, 'Yedek alma zamanı'),
+      el('p', { class: 'ikincil' }, `${yedek} Kayıtların yalnızca bu telefonda duruyor.`),
+      el('div', { class: 'yan-yana' },
+        el('button', { type: 'button', class: 'tehlike', onclick: () => degistir((v) => ({ ...v, yedek: { ...v.yedek, ertele: yedekErteleme(bugun) } })) }, 'Sonra hatırlat'),
+        el('button', { type: 'button', class: 'normal', onclick: yedekVer }, 'Yedek al'))) : null,
+  ];
+}
+
 function bugunCiz(bugun) {
   const d = durumHesapla(veri, bugun);
   const { baslik, tutar, aciklama } = bugunMesaji(d, bugun);
@@ -257,6 +302,7 @@ function bugunCiz(bugun) {
       el('div', { class: 'iki-uc' },
         el('span', {}, el('span', { class: 'ikincil' }, 'Kalan para '), el('strong', {}, tutarYaz(d.kalan))),
         el('span', {}, el('span', { class: 'ikincil' }, 'Maaşa '), el('strong', {}, `${d.kalanGun} gün`)))),
+    ...hatirlatmalar(bugun),
     kayitlar.length
       ? el('section', { class: 'kart' }, el('h2', {}, 'Bu dönemin kayıtları'),
         ...gunler.map((gun) => el('div', {},
@@ -273,11 +319,17 @@ function ozetCiz(bugun) {
   const { toplam, satirlar } = kategoriOzeti(veri.kayitlar, donem);
   const git = (tarih) => { ozetTarihi = tarih; ozetCiz(yerelTarih()); };
 
+  const limitler = donem.bit >= bugun ? limitDurumu(veri, bugun) : [];
+  const limitSatiri = (id) => {
+    const l = limitler.find((x) => x.kategori.id === id);
+    return l ? el('span', { class: l.kalan < 0 ? 'hata' : 'ikincil' }, `Limit ${tutarYaz(l.limit)}, ${l.kalan < 0 ? `${tutarYaz(-l.kalan)} aştın` : `${tutarYaz(l.kalan)} kaldı`}`) : null;
+  };
   const cubuk = (s) => el('details', { class: 'cubuk' },
     el('summary', {},
       el('span', { class: 'iki-uc' },
         el('span', {}, `${s.kategori.simge} ${s.kategori.ad}`), el('strong', {}, tutarYaz(s.tutar))),
-      el('span', { class: 'iz', 'aria-hidden': 'true' }, boyut(el('span', { class: 'dolgu' }), 'width', s.tutar / satirlar[0].tutar))),
+      el('span', { class: 'iz', 'aria-hidden': 'true' }, boyut(el('span', { class: 'dolgu' }), 'width', s.tutar / satirlar[0].tutar)),
+      limitSatiri(s.kategori.id)),
     el('div', { class: 'detay' },
       el('p', { class: 'ikincil' }, `${s.liste.length} kayıt, harcamanın yüzde ${Math.round((s.tutar / toplam) * 100)} kadarı`),
       el('ul', { class: 'liste' }, ...s.liste.sort((a, b) => b.tarih.localeCompare(a.tarih)).map((k) => kayitSatiri(k, kisaTarih(k.tarih))))));
@@ -367,9 +419,7 @@ function borcCiz(bugun) {
   const bosta = ayarlar.gelir - toplamTutar(sabitler) - asgari;
   const toplamBorc = acik.reduce((t, b) => t + b.kalan, 0);
 
-  // Başlangıç döneminde maaş yerine "eldeki para" kullanılır; borç ödemesi ondan düşülmez.
-  const baslangicDonemi = veri.baslangic?.tarih >= donemBul(bugun, ayarlar.maasGunu).bas;
-  const borcNotu = `Aylık borç ödemen ${baslangicDonemi ? 'sonraki maaş gününden itibaren ' : ''}Bugün ekranındaki paradan düşülür.`;
+  const borcNotu = `Aylık borç ödemen ${baslangicDonemi(bugun) ? 'sonraki maaş gününden itibaren ' : ''}Bugün ekranındaki paradan düşülür.`;
 
   const ek = el('input', { inputmode: 'decimal', autocomplete: 'off', value: borcEk ? tutarKutuya(borcEk) : '', placeholder: '0' });
   const ekHata = hataYeri();
@@ -449,6 +499,24 @@ function ayarlarCiz(bugun) {
     if (tutar === null) { eldekiHata.textContent = 'Tutarı rakamla yaz. Örnek: 5.000'; return; }
     if (await degistir((v) => ({ ...v, baslangic: { tarih: bugun, zaman: Date.now(), tutar } }))) bildir('Kalan para güncellendi');
   };
+  const limitHata = hataYeri();
+  const limitKaydet = async (o) => {
+    o.preventDefault();
+    const limitler = {};
+    for (const k of KATEGORILER) {
+      const yazi = $(`limit-${k.id}`).value.trim();
+      const tutar = yazi === '' ? 0 : tutarOku(yazi);
+      if (tutar === null) { limitHata.textContent = `${k.ad} limitini rakamla yaz. Örnek: 3.000`; return; }
+      if (tutar) limitler[k.id] = tutar;
+    }
+    if (await degistir((v) => ({ ...v, limitler }))) bildir('Limitler kaydedildi');
+  };
+  const hizliSatiri = (h) => el('div', { class: 'sabit' },
+    el('span', { class: 'ad' }, `${kategoriBul(h.kategori).simge} ${h.ad}`), el('span', { class: 'tutar' }, tutarYaz(h.tutar)),
+    el('button', {
+      type: 'button', class: 'yazi-dugme', 'aria-label': `${h.ad} hızlı kaydını sil`,
+      onclick: () => yazilanlariKoru(() => degistir((v) => ({ ...v, hizli: v.hizli.filter((x) => x.id !== h.id) }))),
+    }, 'Sil'));
   const sifreDegistir = async (eski, yeni) => {
     await kuyruk;
     try {
@@ -473,6 +541,17 @@ function ayarlarCiz(bugun) {
     sabitGiderler(sabitler, (f) => degistir((v) => ({ ...v, sabitler: f(v.sabitler) }))),
     toplamTutar(sabitler) >= ayarlar.gelir
       ? el('p', { class: 'hata' }, 'Sabit giderlerin gelirinin tamamını alıyor. Harcamaya para kalmıyor.') : null,
+    el('form', { class: 'kart', novalidate: true, onsubmit: limitKaydet },
+      el('h2', {}, 'Kategori limitleri'),
+      el('p', { class: 'ikincil' }, 'Bir dönemde en çok ne kadar harcamak istiyorsun? Yüzde 80 dolunca uyarılırsın. Limit istemediğini boş bırak.'),
+      ...KATEGORILER.map((k) => el('label', { class: 'limit-satiri' }, el('span', {}, `${k.simge} ${k.ad}`),
+        el('span', { class: 'tutar-kutusu' }, el('span', { 'aria-hidden': 'true' }, '₺'),
+          el('input', { id: `limit-${k.id}`, inputmode: 'decimal', autocomplete: 'off', value: veri.limitler[k.id] ? tutarKutuya(veri.limitler[k.id]) : '' })))),
+      limitHata, el('button', { class: 'normal', type: 'submit' }, 'Limitleri kaydet')),
+    el('section', { class: 'kart' }, el('h2', {}, 'Hızlı kayıtlar'),
+      el('p', { class: 'ikincil' }, veri.hizli.length ? 'Bugün ekranında tek dokunuşla eklenirler.'
+        : 'Harcama yazarken “Hızlı kayıtlara ekle”yi işaretlersen o harcama Bugün ekranında tek dokunuşluk düğme olur.'),
+      veri.hizli.length ? el('div', {}, ...veri.hizli.map(hizliSatiri)) : null),
     el('form', { class: 'kart', novalidate: true, onsubmit: eldekiKaydet },
       el('h2', {}, 'Kalan parayı düzelt'),
       el('p', { class: 'ikincil' }, `Uygulamaya göre ${tutarYaz(kalan)} kaldı. Gerçekte farklıysa doğrusunu yaz; kayıtların silinmez.`),
@@ -485,7 +564,8 @@ function ayarlarCiz(bugun) {
     el('section', { class: 'kart' }, el('h2', {}, `Hesap: ${oturum.ad}`),
       el('p', { class: 'ikincil' }, 'Uygulama 5 dakika arka planda kalınca kendiliğinden kilitlenir.'),
       sifreDegistirFormu(sifreDegistir),
-      el('button', { type: 'button', class: 'normal', onclick: async () => { await kuyruk; kilitle(); } }, 'Çıkış yap')));
+      el('button', { type: 'button', class: 'normal', onclick: async () => { await kuyruk; kilitle(); } }, 'Çıkış yap')),
+    el('p', { class: 'ikincil surum' }, `Sürüm ${SURUM}`));
 }
 
 async function yedekVer() {
@@ -495,6 +575,7 @@ async function yedekVer() {
   if (navigator.canShare?.({ files: [dosya] })) {
     try {
       await navigator.share({ files: [dosya] });
+      yedekAlindi();
       return;
     } catch (h) {
       if (h.name === 'AbortError') return; // Paylaşım penceresi kapatıldı
@@ -506,7 +587,10 @@ async function yedekVer() {
   bag.click();
   bag.remove();
   setTimeout(() => URL.revokeObjectURL(adres), 60_000);
+  yedekAlindi();
 }
+const yedekAlindi = () => yazilanlariKoru(() => degistir((v) => ({ ...v, yedek: { tarih: yerelTarih(), ertele: null } })))
+  .then((oldu) => { if (oldu) bildir('Yedek alındı'); });
 
 function yedekGirdisi() {
   const yukleyici = async (o) => {
@@ -551,7 +635,15 @@ $('kategori-alani').append(...KATEGORILER.map((k) => el('label', {},
   el('input', { type: 'radio', name: 'kategori', value: k.id }),
   el('span', {}, el('span', { class: 'simge', 'aria-hidden': 'true' }, k.simge), k.ad))));
 
-const turuUygula = () => { $('kategori-alani').hidden = form.elements.tur.value === 'gelir'; };
+const EN_COK_HIZLI = 12;
+function turuUygula() {
+  const gelir = form.elements.tur.value === 'gelir';
+  $('kategori-alani').hidden = gelir;
+  $('hizli-alani').hidden = gelir;
+  const limit = !gelir && veri && limitDurumu(veri, yerelTarih()).find((l) => l.kategori.id === form.elements.kategori.value);
+  $('kayit-limit').hidden = !limit;
+  $('kayit-limit').textContent = limit ? limitYazisi(limit) : '';
+}
 form.addEventListener('change', turuUygula);
 
 function kayitAc(kayit = null) {
@@ -597,29 +689,82 @@ form.addEventListener('submit', birKez(async () => {
   if (!tarihGecerli(tarih) || tarih > yerelTarih()) { hata('Bugün veya daha önceki bir tarih seç.'); return; }
 
   const eski = duzenlenen;
+  const not = $('kayit-not').value.trim();
+  const hizliAd = not || (kategori && kategoriAdi(kategori));
+  const hizliIstendi = tur === 'gider' && $('kayit-hizli').checked;
+  const hizliVar = (v) => v.hizli.some((h) => h.ad === hizliAd && h.tutar === tutar && h.kategori === kategori);
+  if (hizliIstendi && !hizliVar(veri) && veri.hizli.length >= EN_COK_HIZLI) {
+    hata(`En çok ${EN_COK_HIZLI} hızlı kayıt olabilir. Ayarlar'dan birini sil.`);
+    return;
+  }
   const kayit = {
-    id: eski?.id ?? yeniId(), tur, tutar, kategori, not: $('kayit-not').value.trim(), tarih,
+    id: eski?.id ?? yeniId(), tur, tutar, kategori, not, tarih,
     olusturma: eski?.olusturma ?? Date.now(),
   };
   const oldu = await degistir((v) => ({
     ...v, kayitlar: eski ? v.kayitlar.map((k) => (k.id === kayit.id ? kayit : k)) : [...v.kayitlar, kayit],
+    hizli: hizliIstendi && !hizliVar(v) ? [...v.hizli, { id: yeniId(), ad: hizliAd, tutar, kategori }] : v.hizli,
   }));
   // Saklanamazsa pencere açık kalır, yazılanlar kaybolmaz.
   if (!oldu) { hata(YER_YOK); return; }
   pencere.close();
   // "Eldeki para" girilmeden önceki harcamalar o tutardan zaten düşmüş sayılır.
   const oncesi = veri?.baslangic && tarih < veri.baslangic.tarih;
-  bildir(`${tutarYaz(tutar)} kaydedildi.${oncesi ? ' Başlangıçtan önceki bir gün olduğu için kalan paranı değiştirmez.' : ''}`);
+  bildir(`${tutarYaz(tutar)} kaydedildi.${oncesi ? ' Başlangıçtan önceki bir gün olduğu için kalan paranı değiştirmez.' : ''} ${veri && tur === 'gider' ? limitUyarisi(kategori) : ''}`);
 }));
 
-$('kayit-sil').addEventListener('click', async () => {
-  const silinen = duzenlenen;
-  pencere.close();
+async function kayitSil(silinen) {
   if (await degistir((v) => ({ ...v, kayitlar: v.kayitlar.filter((k) => k.id !== silinen.id) }))) {
     bildir('Kayıt silindi', { ad: 'Geri al', yap: () => degistir((v) => ({ ...v, kayitlar: [...v.kayitlar, silinen] })) });
   }
+}
+$('kayit-sil').addEventListener('click', () => {
+  pencere.close();
+  kayitSil(duzenlenen);
 });
 $('kayit-kapat').addEventListener('click', () => pencere.close());
+
+/* ---------- Sabit gider penceresi ---------- */
+
+const sabitPencere = $('sabit-penceresi');
+let sabitIsi = null; // { sabit, degisti }
+
+function sabitAc(sabit, degisti) {
+  sabitIsi = { sabit, degisti };
+  $('sabit-formu').reset();
+  $('sabit-baslik').textContent = sabit ? 'Sabit gideri düzenle' : 'Sabit gider ekle';
+  $('sabit-hata').textContent = '';
+  $('sabit-sil').hidden = !sabit;
+  if (sabit) {
+    $('sabit-ad').value = sabit.ad;
+    $('sabit-tutar').value = tutarKutuya(sabit.tutar);
+    $('sabit-gun').value = sabit.gun ?? '';
+  }
+  sabitPencere.showModal();
+  $(sabit ? 'sabit-tutar' : 'sabit-ad').focus();
+}
+
+$('sabit-formu').addEventListener('submit', birKez(async () => {
+  const hata = (m) => { $('sabit-hata').textContent = m; };
+  const { sabit: eski, degisti } = sabitIsi;
+  const ad = $('sabit-ad').value.trim();
+  const tutar = tutarOku($('sabit-tutar').value);
+  const gunMetni = $('sabit-gun').value.trim();
+  const gun = gunMetni === '' ? null : /^\d{1,2}$/.test(gunMetni) ? Number(gunMetni) : 0;
+  if (!ad) { hata('Giderin adını yaz. Örnek: Kira'); return; }
+  if (!tutar) { hata('Aylık tutarı yaz. Örnek: 15.000'); return; }
+  if (gun !== null && (gun < 1 || gun > 31)) { hata('Ödeme günü 1 ile 31 arasında olmalı. Bilmiyorsan boş bırak.'); return; }
+  const sabit = { id: eski?.id ?? yeniId(), ad, tutar, gun, odenen: eski?.odenen ?? null };
+  const oldu = await yazilanlariKoru(() => degisti((l) => (eski ? l.map((s) => (s.id === sabit.id ? sabit : s)) : [...l, sabit])));
+  if (oldu === false) { hata(YER_YOK); return; }
+  sabitPencere.close();
+}));
+$('sabit-sil').addEventListener('click', () => {
+  const { sabit, degisti } = sabitIsi;
+  sabitPencere.close();
+  yazilanlariKoru(() => degisti((l) => l.filter((s) => s.id !== sabit.id)));
+});
+$('sabit-kapat').addEventListener('click', () => sabitPencere.close());
 
 /* ---------- Borç penceresi ---------- */
 
@@ -729,7 +874,61 @@ function kaydirildi() {
 sayfalar.addEventListener('scroll', kaydirildi, { passive: true });
 new ResizeObserver(kaydirildi).observe(sayfalar);
 
-$('sekmeler').addEventListener('click', (o) => {
+// Alt menüde parmağı gezdirince sayfalar parmağı izler; bırakınca en yakın sekmede durur.
+const menu = $('sekmeler');
+let gezi = null; // { id, basX, hedef, suruyor }
+let geziBitti = false;
+const menuKonumu = (x) => {
+  const ilk = sekmeDugmeleri[0].getBoundingClientRect();
+  return Math.max(0, Math.min(SEKMELER.length - 1, (x - ilk.left) / ilk.width - 0.5));
+};
+function geziAdimi() {
+  if (!gezi?.suruyor) return;
+  const simdi = sayfalar.scrollLeft / sayfalar.clientWidth;
+  const fark = gezi.hedef - simdi;
+  sayfalar.scrollLeft = (Math.abs(fark) < 0.004 ? gezi.hedef : simdi + fark * 0.35) * sayfalar.clientWidth;
+  requestAnimationFrame(geziAdimi);
+}
+menu.addEventListener('pointerdown', (o) => {
+  geziBitti = false;
+  if (o.isPrimary && o.button === 0) gezi = { id: o.pointerId, basX: o.clientX, hedef: 0, suruyor: false };
+});
+menu.addEventListener('pointermove', (o) => {
+  if (gezi?.id !== o.pointerId) return;
+  if (!gezi.suruyor) {
+    if (Math.abs(o.clientX - gezi.basX) < 8) return; // Küçük oynamalar dokunma sayılır
+    gezi.suruyor = true;
+    menu.setPointerCapture(o.pointerId);
+    menu.classList.add('geziliyor');
+    sayfalar.style.scrollSnapType = 'none'; // Yoksa tarayıcı her adımda en yakın sayfaya çeker
+    requestAnimationFrame(geziAdimi);
+  }
+  gezi.hedef = menuKonumu(o.clientX);
+});
+function geziyiBitir(o) {
+  if (gezi?.id !== o.pointerId) return;
+  const { suruyor, hedef } = gezi;
+  gezi = null;
+  if (!suruyor) return;
+  geziBitti = true; // Ardından gelen tıklama sekme seçmesin
+  menu.classList.remove('geziliyor');
+  const ad = SEKMELER[Math.round(hedef)];
+  sekmeyeGit(ad);
+  const son = Date.now() + 700;
+  const otur = () => {
+    if (gezi?.suruyor) return;
+    const kalan = Math.abs(sayfalar.scrollLeft - SEKMELER.indexOf(ad) * sayfalar.clientWidth);
+    if (kalan > 1 && Date.now() < son) { setTimeout(otur, 50); return; }
+    if (kalan > 1) sekmeyeGit(ad, false);
+    sayfalar.style.scrollSnapType = '';
+  };
+  setTimeout(otur, 50);
+}
+menu.addEventListener('pointerup', geziyiBitir);
+menu.addEventListener('pointercancel', geziyiBitir);
+
+menu.addEventListener('click', (o) => {
+  if (geziBitti) { geziBitti = false; return; }
   const ad = o.target.closest('[data-sekme]')?.dataset.sekme;
   if (!ad) return;
   if (ad === sekme) sayfa[ad].scrollTo({ top: 0, behavior: 'smooth' });
@@ -748,4 +947,15 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('storage', (o) => { if (oturum && (o.key === KASA || o.key === null)) kilitle(); });
 
 ciz();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+
+if ('serviceWorker' in navigator) {
+  const ilkKurulum = !navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js');
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (ilkKurulum) return;
+    // Giriş ekranında henüz bir şey yazılmadıysa yeni sürüm hemen açılır; yoksa kullanıcı seçer.
+    const bos = !oturum && !document.activeElement?.matches('input') && ![...kapi.querySelectorAll('input[type=password]')].some((k) => k.value);
+    if (bos) location.reload();
+    else bildir('Yeni sürüm hazır.', { ad: 'Şimdi aç', yap: async () => { await kuyruk; location.reload(); } });
+  });
+}

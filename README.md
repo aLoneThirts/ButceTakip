@@ -4,7 +4,8 @@ Maaş gününe kadar **bugün ne kadar harcayabileceğini** gösteren, iPhone'da
 
 - Kayıtlar yalnızca telefonda (tarayıcının deposunda) durur, hiçbir yere gönderilmez.
 - Hesap cihazda oluşur. Kayıtlar ve yedekler şifreden türetilen anahtarla şifrelenir (PBKDF2, AES-GCM); yalnızca hesap adı açık durur. Unutulan şifre kurtarılamaz.
-- Sekmeler: Bugün, Özet, Grafikler, Borçlar, Ayarlar. Parmakla sağa sola kaydırılarak geçilir.
+- Sekmeler: Bugün, Özet, Grafikler, Borçlar, Ayarlar. Sayfayı kaydırarak veya parmağı alt menüde gezdirerek geçilir.
+- Kategori limiti, hızlı kayıt, fatura takvimi ve yedek hatırlatması. Hatırlatmalar uygulama açıkken görünür.
 - İlk açılıştan sonra internetsiz çalışır.
 - Kurulacak paket veya derleme adımı yoktur: düz HTML, CSS ve JavaScript.
 
@@ -22,6 +23,7 @@ Maaş gününe kadar **bugün ne kadar harcayabileceğini** gösteren, iPhone'da
 ```
 npm start   # http://localhost:5173
 npm test
+npm run surum   # göndermeden önce: telefonların yeni sürümü almasını sağlar
 ```
 
 ## Dosyalar
@@ -30,6 +32,7 @@ npm test
 |---|---|
 | `js/hesap.js` | Tutar, tarih ve bütçe hesapları |
 | `js/borc.js` | Borç kapatma planı ve öneriler |
+| `js/hatirlat.js` | Limit, ödeme ve yedek hatırlatmaları |
 | `js/kasa.js` | Şifreleme |
 | `js/depo.js` | Saklama, denetleme ve yedek |
 | `js/giris.js` | Hesap oluşturma ve giriş ekranları |

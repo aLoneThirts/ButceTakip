@@ -13,9 +13,12 @@ const ornek = () => ({
   ...bosVeri(),
   ayarlar: { gelir: 4_000_000, maasGunu: 15 },
   baslangic: { tarih: '2026-12-21', zaman: 1, tutar: 50_000 },
-  sabitler: [{ id: 's1', ad: 'Kira', tutar: 900_000 }],
+  sabitler: [{ id: 's1', ad: 'Kira', tutar: 900_000, gun: 5, odenen: '2026-12-05' }],
   kayitlar: [{ id: 'k1', tur: 'gider', tutar: 1999, kategori: 'market', not: 'süt', tarih: '2026-12-21', olusturma: 2 }],
   borclar: [{ id: 'b1', ad: 'Kart', ilk: 100, kalan: 50, oran: 425, asgari: 10 }],
+  limitler: { yemek: 300_000 },
+  hizli: [{ id: 'h1', ad: 'Otobüs', tutar: 3000, kategori: 'ulasim' }],
+  yedek: { tarih: '2026-12-20', ertele: null },
 });
 
 test('şifreli kasa doğru şifreyle açılır, yanlış şifreyle açılmaz', async () => {
@@ -44,11 +47,20 @@ test('kurcalanmış kasa reddedilir', async () => {
   for (const k of [null, {}, { ...kasa, tekrar: 1 }, { ...kasa, tekrar: 1e9 }, { ...kasa, iv: '<x>' }]) assert.throws(() => kasaDogrula(k));
 });
 
-test('ilk sürümün şifresiz kaydı yeni biçime çevrilir', () => {
-  const { borclar, borcEk, borcYontemi, ...eski } = ornek();
+// Önceki sürümlerin gerçekten yazdığı biçimler; telefondaki kayıtlar bunlardan çevrilir.
+const SURUM_1 = {
+  surum: 1, ayarlar: { gelir: 4_000_000, maasGunu: 15 }, baslangic: { tarih: '2026-12-21', zaman: 1, tutar: 50_000 },
+  sabitler: [{ id: 's1', ad: 'Kira', tutar: 900_000 }],
+  kayitlar: [{ id: 'k1', tur: 'gider', tutar: 1999, kategori: 'market', not: 'süt', tarih: '2026-12-21', olusturma: 2 }],
+};
+const SURUM_2 = { ...SURUM_1, surum: 2, borclar: ornek().borclar, borcEk: 5000, borcYontemi: 'kucuk' };
+
+test('eski sürümlerin kayıtları eksiksiz yeni biçime çevrilir', () => {
   const depo = sahteDepo();
-  depo.setItem('butce-takip', JSON.stringify({ ...eski, surum: 1 }));
-  assert.deepEqual(acikVeriOku(depo).deger, { ...ornek(), borclar: [] });
+  depo.setItem('butce-takip', JSON.stringify(SURUM_1));
+  const ortak = { ...bosVeri(), ...SURUM_1, surum: 3, sabitler: [{ id: 's1', ad: 'Kira', tutar: 900_000, gun: null, odenen: null }] };
+  assert.deepEqual(acikVeriOku(depo).deger, ortak);
+  assert.deepEqual(dogrula(SURUM_2), { ...ortak, borclar: ornek().borclar, borcEk: 5000, borcYontemi: 'kucuk' });
 });
 
 test('bozuk kayıt silinmez, kenara alınır', () => {
@@ -75,7 +87,7 @@ test('yedek dosyaları okunur, geçersizler reddedilir', async () => {
   assert.deepEqual(yedekOku(JSON.stringify(ornek())), { veri: ornek() });
   const boz = (f) => { const v = ornek(); f(v); return v; };
   for (const v of [
-    null, {}, [], { surum: 3 }, bosVeri(),
+    null, {}, [], { surum: 4 }, bosVeri(),
     boz((x) => { x.ayarlar.maasGunu = 32; }),
     boz((x) => { x.ayarlar.gelir = '4000'; }),
     boz((x) => { x.kayitlar[0].tutar = 1.5; }),
@@ -84,6 +96,12 @@ test('yedek dosyaları okunur, geçersizler reddedilir', async () => {
     boz((x) => { x.borclar[0].oran = 10_001; }),
     boz((x) => { x.borclar[0].kalan = -1; }),
     boz((x) => { x.borcYontemi = 'x'; }),
+    boz((x) => { x.limitler.yok = 5; }),
+    boz((x) => { x.limitler.yemek = 0; }),
+    boz((x) => { x.hizli[0].kategori = 'yok'; }),
+    boz((x) => { x.sabitler[0].gun = 32; }),
+    boz((x) => { x.sabitler[0].odenen = 'dün'; }),
+    boz((x) => { delete x.yedek; }),
   ]) assert.throws(() => yedekOku(JSON.stringify(v)), JSON.stringify(v));
   assert.throws(() => yedekOku('merhaba'));
 });

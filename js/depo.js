@@ -7,14 +7,17 @@ const ONCEKI = 'butce-takip-kasa-onceki'; // yedek yüklenirken bir önceki kasa
 const ACIK = 'butce-takip'; // ilk sürümün şifresiz kaydı
 
 export const bosVeri = () => ({
-  surum: 2,
+  surum: 3,
   ayarlar: null, // { gelir, maasGunu }
   baslangic: null, // { tarih, zaman, tutar }
-  sabitler: [], // { id, ad, tutar }
+  sabitler: [], // { id, ad, tutar, gun: ayın kaçında ödenir | null, odenen: son ödendi işareti | null }
   kayitlar: [], // { id, tur, tutar, kategori, not, tarih, olusturma }
   borclar: [], // { id, ad, ilk, kalan, oran, asgari } — oran: aylık yüzde × 100
   borcEk: 0,
   borcYontemi: 'faiz',
+  limitler: {}, // { kategori: dönemlik en çok tutar }
+  hizli: [], // { id, ad, tutar, kategori }
+  yedek: { tarih: null, ertele: null },
 });
 
 // crypto.randomUUID yalnızca https'te var; bu her yerde çalışır.
@@ -23,11 +26,19 @@ export const yeniId = () => Date.now().toString(36) + Math.random().toString(36)
 const tamSayi = (n, enAz, enCok) => Number.isSafeInteger(n) && n >= enAz && n <= enCok;
 const metin = (s, uzunluk) => typeof s === 'string' && s.length <= uzunluk;
 
-/** Verinin biçimini denetler ve yalnızca bilinen alanları alır; bozuksa hata verir. İlk sürümü yeniye çevirir. */
+/** Verinin biçimini denetler ve yalnızca bilinen alanları alır; bozuksa hata verir. Eski sürümleri yeniye çevirir. */
 export function dogrula(v) {
   const sart = (kosul) => { if (!kosul) throw new Error('Geçersiz bütçe verisi'); };
-  sart(v && typeof v === 'object' && (v.surum === 1 || v.surum === 2));
+  sart(v && typeof v === 'object' && [1, 2, 3].includes(v.surum));
   if (v.surum === 1) v = { ...v, borclar: [], borcEk: 0, borcYontemi: 'faiz' };
+  if (v.surum <= 2) {
+    v = { ...v, limitler: {}, hizli: [], yedek: { tarih: null, ertele: null } };
+    if (Array.isArray(v.sabitler)) v.sabitler = v.sabitler.map((s) => ({ ...s, gun: null, odenen: null }));
+  }
+  const kategoriVar = (id) => KATEGORILER.some((c) => c.id === id);
+  const tarihVeyaBos = (t) => t === null || tarihGecerli(t);
+  sart(Array.isArray(v.hizli) && v.limitler && typeof v.limitler === 'object');
+  sart(tarihVeyaBos(v.yedek?.tarih) && tarihVeyaBos(v.yedek.ertele));
   sart(Array.isArray(v.sabitler) && Array.isArray(v.kayitlar) && Array.isArray(v.borclar));
   sart(tamSayi(v.borcEk, 0, EN_BUYUK_TUTAR) && ['faiz', 'kucuk'].includes(v.borcYontemi));
 
@@ -44,12 +55,13 @@ export function dogrula(v) {
   }
   const sabitler = v.sabitler.map((s) => {
     sart(metin(s?.id, 60) && metin(s.ad, 60) && tamSayi(s.tutar, 1, EN_BUYUK_TUTAR));
-    return { id: s.id, ad: s.ad, tutar: s.tutar };
+    sart((s.gun === null || tamSayi(s.gun, 1, 31)) && tarihVeyaBos(s.odenen));
+    return { id: s.id, ad: s.ad, tutar: s.tutar, gun: s.gun, odenen: s.odenen };
   });
   const kayitlar = v.kayitlar.map((k) => {
     sart(metin(k?.id, 60) && metin(k.not, 200) && tarihGecerli(k.tarih));
     sart(tamSayi(k.tutar, 1, EN_BUYUK_TUTAR) && Number.isSafeInteger(k.olusturma));
-    sart(k.tur === 'gelir' || (k.tur === 'gider' && KATEGORILER.some((c) => c.id === k.kategori)));
+    sart(k.tur === 'gelir' || (k.tur === 'gider' && kategoriVar(k.kategori)));
     return {
       id: k.id, tur: k.tur, tutar: k.tutar, kategori: k.tur === 'gider' ? k.kategori : null,
       not: k.not, tarih: k.tarih, olusturma: k.olusturma,
@@ -60,7 +72,19 @@ export function dogrula(v) {
     sart(tamSayi(b.kalan, 0, EN_BUYUK_TUTAR) && tamSayi(b.ilk, 1, EN_BUYUK_TUTAR) && tamSayi(b.asgari, 0, EN_BUYUK_TUTAR));
     return { id: b.id, ad: b.ad, ilk: b.ilk, kalan: b.kalan, oran: b.oran, asgari: b.asgari };
   });
-  return { surum: 2, ayarlar, baslangic, sabitler, kayitlar, borclar, borcEk: v.borcEk, borcYontemi: v.borcYontemi };
+  const limitler = {};
+  for (const [id, limit] of Object.entries(v.limitler)) {
+    sart(kategoriVar(id) && tamSayi(limit, 1, EN_BUYUK_TUTAR));
+    limitler[id] = limit;
+  }
+  const hizli = v.hizli.map((h) => {
+    sart(metin(h?.id, 60) && metin(h.ad, 80) && tamSayi(h.tutar, 1, EN_BUYUK_TUTAR) && kategoriVar(h.kategori));
+    return { id: h.id, ad: h.ad, tutar: h.tutar, kategori: h.kategori };
+  });
+  return {
+    surum: 3, ayarlar, baslangic, sabitler, kayitlar, borclar, borcEk: v.borcEk, borcYontemi: v.borcYontemi,
+    limitler, hizli, yedek: { tarih: v.yedek.tarih, ertele: v.yedek.ertele },
+  };
 }
 
 /** Kaydı okur; okunamazsa ham hâlini ayrı bir anahtara alır ki kaybolmasın. */

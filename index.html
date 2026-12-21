@@ -58,13 +58,35 @@
       <fieldset class="secim kategoriler" id="kategori-alani">
         <legend>Kategori</legend>
       </fieldset>
+      <p class="ikincil" id="kayit-limit" hidden></p>
       <div class="yan-yana">
         <label class="alan">Not (isteğe bağlı)<input id="kayit-not" maxlength="80" autocomplete="off"></label>
         <label class="alan">Tarih<input id="kayit-tarih" type="date"></label>
       </div>
+      <label class="onay" id="hizli-alani"><input type="checkbox" id="kayit-hizli">Hızlı kayıtlara ekle</label>
       <p class="hata" id="kayit-hata" role="alert"></p>
       <button class="birincil" type="submit">Kaydet</button>
       <button class="tehlike" type="button" id="kayit-sil" hidden>Kaydı sil</button>
+    </form>
+  </dialog>
+
+  <dialog id="sabit-penceresi" aria-labelledby="sabit-baslik">
+    <form id="sabit-formu" novalidate>
+      <header>
+        <h2 id="sabit-baslik">Sabit gider ekle</h2>
+        <button type="button" class="yazi-dugme" id="sabit-kapat">Vazgeç</button>
+      </header>
+      <label class="alan">Giderin adı<input id="sabit-ad" maxlength="40" autocomplete="off" placeholder="Örn. Kira"></label>
+      <div class="yan-yana">
+        <label class="alan">Aylık tutar
+          <span class="tutar-kutusu"><span aria-hidden="true">₺</span><input id="sabit-tutar" inputmode="decimal" autocomplete="off"></span>
+        </label>
+        <label class="alan">Ayın kaçında?<input id="sabit-gun" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="İsteğe bağlı"></label>
+      </div>
+      <p class="ikincil">Günü yazarsan ödeme yaklaşınca Bugün ekranında hatırlatılır.</p>
+      <p class="hata" id="sabit-hata" role="alert"></p>
+      <button class="birincil" type="submit">Kaydet</button>
+      <button class="tehlike" type="button" id="sabit-sil" hidden>Gideri sil</button>
     </form>
   </dialog>
 
