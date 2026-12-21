@@ -1,6 +1,6 @@
 // Borç kapatma hesapları. Genel bir hesaplayıcıdır, finansal danışmanlık değildir.
 // Oranlar aylık yüzdenin yüz katıdır: %4,25 -> 425.
-import { aylikOdeme, donemBul, gunEkle, kategoriOzeti, tutarYaz } from './hesap.js';
+import { aylikOdeme, donemBul, gunEkle, gunFarki, kategoriOzeti, sonDonemler, tutarYaz } from './hesap.js';
 
 export const YONTEMLER = {
   faiz: { ad: 'En az faiz', aciklama: 'Ek para önce faizi en yüksek borca gider.', sirala: (a, b) => b.oran - a.oran || a.kalan - b.kalan },
@@ -47,6 +47,32 @@ export function borcPlani(borclar, ek, yontem, aktar = true) {
     if (topla(acik, 'kalan') > 1e14) return null;
   }
   return null;
+}
+
+/** Bir aylık yaşam harcaması tahmini: tamamlanan dönemlerin ortalaması, yoksa bugüne kadarki günlük ortalama. */
+function aylikYasam({ kayitlar, ayarlar }, bugun) {
+  const giderler = kayitlar.filter((k) => k.tur === 'gider' && k.tarih <= bugun);
+  if (!giderler.length) return null;
+  const ilk = giderler.reduce((t, k) => (k.tarih < t ? k.tarih : t), bugun);
+  const tam = sonDonemler(kayitlar, ayarlar.maasGunu, bugun, 4).slice(0, -1)
+    .filter((d) => d.tutar > 0 && ilk <= gunEkle(d.donem.bas, 3));
+  if (tam.length) return Math.round(topla(tam, 'tutar') / tam.length);
+  const gun = gunFarki(ilk, bugun) + 1;
+  return gun >= 7 ? Math.round((topla(giderler, 'tutar') / gun) * 30) : null;
+}
+
+/**
+ * Borca ne kadar ek ödeme ayrılabilir?
+ * Harcama kaydı varsa alışılmış yaşam harcaması ve onda bir pay bırakılır; yoksa boştaki paranın beşte biri önerilir.
+ */
+export function odemeOnerisi(veri, bugun) {
+  const acik = veri.borclar.filter((b) => b.kalan > 0);
+  const bosta = veri.ayarlar.gelir - topla(veri.sabitler, 'tutar') - aylikOdeme(acik, 0);
+  const yasam = aylikYasam(veri, bugun);
+  const pay = yasam === null ? bosta / 5 : bosta - Math.round((yasam * 11) / 10);
+  const enCok = topla(acik, 'kalan') - aylikOdeme(acik, 0);
+  const ek = Math.max(0, Math.min(Math.floor(pay / 10_000) * 10_000, enCok));
+  return { bosta, yasam, ek, gunluk: Math.floor((bosta - ek) / 30), plan: borcPlani(acik, ek, veri.borcYontemi) };
 }
 
 /** Duruma göre sade öneriler üretir. */

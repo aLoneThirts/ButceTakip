@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <!-- Yalnızca kendi dosyalarını yükler; başka hiçbir adrese bağlanamaz. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <!-- Yalnızca kendi dosyalarını yükler. Bağlanabildiği tek dış adres, kullanıcı soru gönderince kullanılan Claude'dur. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.anthropic.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>Bütçe Takip</title>
   <meta name="description" content="Maaş gününe kadar günde ne kadar harcayabileceğini gösteren bütçe defteri.">
@@ -109,6 +109,32 @@
       <button class="birincil" type="submit">Kaydet</button>
       <button class="tehlike" type="button" id="borc-sil" hidden>Borcu sil</button>
     </form>
+  </dialog>
+
+  <dialog id="odeme-penceresi" aria-labelledby="odeme-baslik">
+    <form id="odeme-formu" novalidate>
+      <header>
+        <h2 id="odeme-baslik">Borç ödemesi</h2>
+        <button type="button" class="yazi-dugme" id="odeme-kapat">Vazgeç</button>
+      </header>
+      <label class="alan">Ne kadar ödedin?
+        <span class="tutar-kutusu"><span aria-hidden="true">₺</span><input id="odeme-tutar" inputmode="decimal" autocomplete="off"></span>
+      </label>
+      <p class="ikincil" id="odeme-not"></p>
+      <p class="hata" id="odeme-hata" role="alert"></p>
+      <button class="birincil" type="submit">Ödemeyi kaydet</button>
+    </form>
+  </dialog>
+
+  <dialog id="danisman-penceresi" aria-labelledby="danisman-baslik">
+    <div class="danisman">
+      <header>
+        <h2 id="danisman-baslik">Borç danışmanı</h2>
+        <button type="button" class="yazi-dugme" id="danisman-kapat">Kapat</button>
+      </header>
+      <div id="konusma" class="konusma" aria-live="polite"></div>
+      <div id="danisman-alt" class="danisman-alt"></div>
+    </div>
   </dialog>
 
   <div id="bildirim" role="status" aria-live="polite"></div>

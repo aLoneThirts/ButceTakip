@@ -48,7 +48,7 @@ export function kayitCiz(yer, { eskiKayit, olustur, yedekGirdisi }) {
     el('div', {}, el('h1', {}, 'Hesabını oluştur'),
       el('p', { class: 'ikincil' }, eskiKayit
         ? 'Bu telefondaki kayıtların bulundu. Hesabını oluşturunca şifrelenip korunacaklar.'
-        : 'Hesabın yalnızca bu telefonda oluşur. Bilgilerin şifrenle kilitlenir ve internete gönderilmez.')),
+        : 'Hesabın yalnızca bu telefonda oluşur. Bilgilerin şifrenle kilitlenir; yapay zekâyı sen açıp soru göndermedikçe telefondan çıkmaz.')),
     el('form', {
       class: 'kart', novalidate: true, onsubmit: gonderici(dugme, hata, 'Oluşturuluyor…', () => {
         if (!ad.value.trim()) return 'Adını yaz.';

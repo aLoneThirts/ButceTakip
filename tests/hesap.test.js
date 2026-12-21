@@ -10,7 +10,7 @@ const gider = (tarih, lira, ek = {}) => ({
 });
 const veri = (ek = {}) => ({
   surum: 1, ayarlar: { gelir: 4_000_000, maasGunu: 1 }, baslangic: null,
-  sabitler: [{ id: 'k', ad: 'Kira', tutar: 900_000 }], kayitlar: [], borclar: [], borcEk: 0, borcYontemi: 'faiz', ...ek,
+  sabitler: [{ id: 'k', ad: 'Kira', tutar: 900_000 }], kayitlar: [], borclar: [], borcOdemeleri: [], borcEk: 0, borcYontemi: 'faiz', ...ek,
 });
 
 test('tutar yazımları doğru okunur', () => {
@@ -166,4 +166,29 @@ test('hafta günü ortalaması geçen gün sayısına bölünür', () => {
   assert.equal(g[0], 10_000);
   assert.equal(g[1], 5_000);
   assert.deepEqual(g.slice(2), [0, 0, 0, 0, 0]);
+});
+
+test('ilk dönemde eklenen borcun ödemesi eldeki paradan düşer', () => {
+  const borclar = [{ id: 'b', ad: 'Kart', ilk: 2_000_000, kalan: 2_000_000, oran: 400, asgari: 400_000 }];
+  const baslangic = (borcDahil) => ({ tarih: '2026-12-21', zaman: 5000, tutar: 1_100_000, borcDahil });
+  assert.equal(durumHesapla(veri({ baslangic: baslangic(false) }), '2026-12-21').kalan, 1_100_000);
+  assert.equal(durumHesapla(veri({ baslangic: baslangic(false), borclar }), '2026-12-21').kalan, 700_000);
+  assert.equal(durumHesapla(veri({ baslangic: baslangic(true), borclar }), '2026-12-21').kalan, 1_100_000);
+});
+
+test('planlanan borç ödemesi yazılınca sınır değişmez, fazlası düşer', () => {
+  const borc = (kalan) => [{ id: 'b', ad: 'Kart', ilk: 2_000_000, kalan, oran: 400, asgari: 400_000 }];
+  const odeme = (tutar, olusturma = 9000) => [{ id: 'o', borcId: 'b', tutar, tarih: '2026-12-21', olusturma }];
+  const kalan = (ek) => durumHesapla(veri(ek), '2026-12-21').kalan;
+  const once = kalan({ borclar: borc(2_000_000) });
+  assert.equal(kalan({ borclar: borc(1_600_000), borcOdemeleri: odeme(400_000) }), once);
+  assert.equal(kalan({ borclar: borc(1_500_000), borcOdemeleri: odeme(500_000) }), once - 100_000);
+  // Borç tamamen kapanınca da para geri gelmiş gibi görünmez.
+  assert.equal(kalan({ borclar: borc(0), borcOdemeleri: odeme(300_000) }), kalan({ borclar: borc(300_000) }));
+  // Eldeki para ödemeden sonra yazıldıysa o ödeme ikinci kez düşülmez.
+  const baslangic = { tarih: '2026-12-21', zaman: 5000, tutar: 1_000_000, borcDahil: false };
+  assert.equal(kalan({ baslangic, borclar: borc(1_600_000), borcOdemeleri: odeme(400_000, 4000) }), 1_000_000);
+  assert.equal(kalan({ baslangic, borclar: borc(1_600_000), borcOdemeleri: odeme(400_000) }), 600_000);
+  assert.equal(kalan({ baslangic: { ...baslangic, borcDahil: true }, borclar: borc(1_600_000), borcOdemeleri: odeme(400_000) }), 1_000_000);
+  assert.equal(kalan({ baslangic: { ...baslangic, borcDahil: true }, borclar: borc(1_500_000), borcOdemeleri: odeme(500_000) }), 900_000);
 });

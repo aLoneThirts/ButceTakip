@@ -94,12 +94,29 @@ export function aylikOdeme(borclar, ek) {
 }
 
 /**
+ * Bu dönem borçlar için kenara ayrılan (yani harcanabilir paradan düşülen) tutar.
+ * Ödeme yazılınca borcun kalanı azalır; plan ödemeden önceki borca göre hesaplanır ki sınır oynamasın.
+ * ozel: "eldeki para"nın girildiği dönemde o kayıt. Ondan önceki ödemeler o paradan zaten çıkmıştır;
+ * borcDahil ise kullanıcı planlanan ödemeleri de kendisi düşmüştür.
+ */
+export function borcAyrilan({ borclar, borcEk, borcOdemeleri }, donem, ozel) {
+  const odemeler = borcOdemeleri.filter((o) => icinde(o.tarih, donem));
+  const once = borclar.map((b) => ({ ...b, kalan: b.kalan + topla(odemeler.filter((o) => o.borcId === b.id)) }));
+  const planlanan = aylikOdeme(once, borcEk);
+  const odenen = topla(odemeler);
+  if (!ozel) return { planlanan, odenen, ayrilan: Math.max(planlanan, odenen) };
+  const sonraki = topla(odemeler.filter((o) => o.tarih >= ozel.tarih && o.olusturma >= ozel.zaman));
+  const bekleyen = Math.max(0, planlanan - (odenen - sonraki));
+  return { planlanan, odenen, ayrilan: ozel.borcDahil ? Math.max(0, sonraki - bekleyen) : Math.max(bekleyen, sonraki) };
+}
+
+/**
  * Bugünün durumu.
  * Uygulamaya dönem ortasında başlandıysa maaşın ne kadarının önceden harcandığı bilinmez;
  * o dönemde maaş yerine kullanıcının girdiği "elimdeki para" ve ondan sonraki kayıtlar esas alınır.
  */
 export function durumHesapla(veri, bugun) {
-  const { ayarlar, sabitler, kayitlar, baslangic, borclar, borcEk } = veri;
+  const { ayarlar, sabitler, kayitlar, baslangic } = veri;
   const donem = donemBul(bugun, ayarlar.maasGunu);
   const kalanGun = gunFarki(bugun, donem.bit) + 1;
   const ozel = baslangic && icinde(baslangic.tarih, donem) ? baslangic : null;
@@ -107,7 +124,8 @@ export function durumHesapla(veri, bugun) {
   const sayilan = kayitlar.filter((k) => icinde(k.tarih, donem)
     && (!ozel || (k.tarih >= ozel.tarih && k.olusturma >= ozel.zaman)));
   const giderler = sayilan.filter((k) => k.tur === 'gider');
-  const havuz = (ozel ? ozel.tutar : ayarlar.gelir - topla(sabitler) - aylikOdeme(borclar, borcEk))
+  const borc = borcAyrilan(veri, donem, ozel);
+  const havuz = (ozel ? ozel.tutar : ayarlar.gelir - topla(sabitler)) - borc.ayrilan
     + topla(sayilan.filter((k) => k.tur === 'gelir'));
 
   const harcanan = topla(giderler);
@@ -116,7 +134,7 @@ export function durumHesapla(veri, bugun) {
   const gunlukSinir = Math.floor((kalan + bugunHarcanan) / kalanGun);
 
   return {
-    donem, kalanGun, havuz, harcanan, bugunHarcanan, kalan, gunlukSinir,
+    donem, kalanGun, borc, havuz, harcanan, bugunHarcanan, kalan, gunlukSinir,
     bugunKalan: gunlukSinir - bugunHarcanan,
     yarinSinir: kalanGun > 1 ? Math.floor(kalan / (kalanGun - 1)) : null,
   };

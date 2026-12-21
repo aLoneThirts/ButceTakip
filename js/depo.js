@@ -1,4 +1,4 @@
-// Verinin telefonda saklanması ve yedeklenmesi. Hiçbir şey internete gönderilmez.
+// Verinin telefonda saklanması ve yedeklenmesi. Bu dosya internete hiçbir şey göndermez.
 import { KATEGORILER, EN_BUYUK_TUTAR, tarihGecerli } from './hesap.js';
 import { kasaDogrula } from './kasa.js';
 
@@ -7,17 +7,19 @@ const ONCEKI = 'butce-takip-kasa-onceki'; // yedek yüklenirken bir önceki kasa
 const ACIK = 'butce-takip'; // ilk sürümün şifresiz kaydı
 
 export const bosVeri = () => ({
-  surum: 3,
+  surum: 4,
   ayarlar: null, // { gelir, maasGunu }
-  baslangic: null, // { tarih, zaman, tutar }
+  baslangic: null, // { tarih, zaman, tutar, borcDahil: borç ödemeleri bu tutardan önceden düşüldü mü }
   sabitler: [], // { id, ad, tutar, gun: ayın kaçında ödenir | null, odenen: son ödendi işareti | null }
   kayitlar: [], // { id, tur, tutar, kategori, not, tarih, olusturma }
   borclar: [], // { id, ad, ilk, kalan, oran, asgari } — oran: aylık yüzde × 100
+  borcOdemeleri: [], // { id, borcId, tutar, tarih, olusturma }
   borcEk: 0,
   borcYontemi: 'faiz',
   limitler: {}, // { kategori: dönemlik en çok tutar }
   hizli: [], // { id, ad, tutar, kategori }
   yedek: { tarih: null, ertele: null },
+  ai: null, // { anahtar } — kullanıcının kendi Claude anahtarı; null ise yapay zekâ kapalı
 });
 
 // crypto.randomUUID yalnızca https'te var; bu her yerde çalışır.
@@ -29,17 +31,19 @@ const metin = (s, uzunluk) => typeof s === 'string' && s.length <= uzunluk;
 /** Verinin biçimini denetler ve yalnızca bilinen alanları alır; bozuksa hata verir. Eski sürümleri yeniye çevirir. */
 export function dogrula(v) {
   const sart = (kosul) => { if (!kosul) throw new Error('Geçersiz bütçe verisi'); };
-  sart(v && typeof v === 'object' && [1, 2, 3].includes(v.surum));
+  sart(v && typeof v === 'object' && [1, 2, 3, 4].includes(v.surum));
   if (v.surum === 1) v = { ...v, borclar: [], borcEk: 0, borcYontemi: 'faiz' };
   if (v.surum <= 2) {
     v = { ...v, limitler: {}, hizli: [], yedek: { tarih: null, ertele: null } };
     if (Array.isArray(v.sabitler)) v.sabitler = v.sabitler.map((s) => ({ ...s, gun: null, odenen: null }));
   }
+  if (v.surum <= 3) v = { ...v, borcOdemeleri: [], ai: null, baslangic: v.baslangic && { ...v.baslangic, borcDahil: false } };
   const kategoriVar = (id) => KATEGORILER.some((c) => c.id === id);
   const tarihVeyaBos = (t) => t === null || tarihGecerli(t);
   sart(Array.isArray(v.hizli) && v.limitler && typeof v.limitler === 'object');
   sart(tarihVeyaBos(v.yedek?.tarih) && tarihVeyaBos(v.yedek.ertele));
-  sart(Array.isArray(v.sabitler) && Array.isArray(v.kayitlar) && Array.isArray(v.borclar));
+  sart(Array.isArray(v.sabitler) && Array.isArray(v.kayitlar) && Array.isArray(v.borclar) && Array.isArray(v.borcOdemeleri));
+  sart(v.ai === null || (metin(v.ai?.anahtar, 300) && v.ai.anahtar));
   sart(tamSayi(v.borcEk, 0, EN_BUYUK_TUTAR) && ['faiz', 'kucuk'].includes(v.borcYontemi));
 
   let ayarlar = null;
@@ -50,8 +54,8 @@ export function dogrula(v) {
   let baslangic = null;
   if (v.baslangic !== null) {
     const b = v.baslangic;
-    sart(tarihGecerli(b?.tarih) && Number.isSafeInteger(b.zaman) && Number.isSafeInteger(b.tutar));
-    baslangic = { tarih: b.tarih, zaman: b.zaman, tutar: b.tutar };
+    sart(tarihGecerli(b?.tarih) && Number.isSafeInteger(b.zaman) && Number.isSafeInteger(b.tutar) && typeof b.borcDahil === 'boolean');
+    baslangic = { tarih: b.tarih, zaman: b.zaman, tutar: b.tutar, borcDahil: b.borcDahil };
   }
   const sabitler = v.sabitler.map((s) => {
     sart(metin(s?.id, 60) && metin(s.ad, 60) && tamSayi(s.tutar, 1, EN_BUYUK_TUTAR));
@@ -72,6 +76,11 @@ export function dogrula(v) {
     sart(tamSayi(b.kalan, 0, EN_BUYUK_TUTAR) && tamSayi(b.ilk, 1, EN_BUYUK_TUTAR) && tamSayi(b.asgari, 0, EN_BUYUK_TUTAR));
     return { id: b.id, ad: b.ad, ilk: b.ilk, kalan: b.kalan, oran: b.oran, asgari: b.asgari };
   });
+  const borcOdemeleri = v.borcOdemeleri.map((o) => {
+    sart(metin(o?.id, 60) && metin(o.borcId, 60) && tarihGecerli(o.tarih));
+    sart(tamSayi(o.tutar, 1, EN_BUYUK_TUTAR) && Number.isSafeInteger(o.olusturma));
+    return { id: o.id, borcId: o.borcId, tutar: o.tutar, tarih: o.tarih, olusturma: o.olusturma };
+  });
   const limitler = {};
   for (const [id, limit] of Object.entries(v.limitler)) {
     sart(kategoriVar(id) && tamSayi(limit, 1, EN_BUYUK_TUTAR));
@@ -82,8 +91,9 @@ export function dogrula(v) {
     return { id: h.id, ad: h.ad, tutar: h.tutar, kategori: h.kategori };
   });
   return {
-    surum: 3, ayarlar, baslangic, sabitler, kayitlar, borclar, borcEk: v.borcEk, borcYontemi: v.borcYontemi,
+    surum: 4, ayarlar, baslangic, sabitler, kayitlar, borclar, borcOdemeleri, borcEk: v.borcEk, borcYontemi: v.borcYontemi,
     limitler, hizli, yedek: { tarih: v.yedek.tarih, ertele: v.yedek.ertele },
+    ai: v.ai && { anahtar: v.ai.anahtar },
   };
 }
 
