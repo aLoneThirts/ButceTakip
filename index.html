@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Yalnızca kendi dosyalarını yükler; başka hiçbir adrese bağlanamaz. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Bütçe Takip</title>
+  <meta name="description" content="Maaş gününe kadar günde ne kadar harcayabileceğini gösteren bütçe defteri.">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f5f7">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f1012">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Bütçe">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <main id="ekran"></main>
+
+  <button id="ekle" class="birincil ekle" type="button" hidden>Harcama ekle</button>
+
+  <nav id="sekmeler" aria-label="Bölümler" hidden>
+    <button type="button" data-sekme="bugun">Bugün</button>
+    <button type="button" data-sekme="ozet">Özet</button>
+    <button type="button" data-sekme="ayarlar">Ayarlar</button>
+  </nav>
+
+  <dialog id="kayit-penceresi" aria-labelledby="kayit-baslik">
+    <form id="kayit-formu" novalidate>
+      <header>
+        <h2 id="kayit-baslik">Harcama ekle</h2>
+        <button type="button" class="yazi-dugme" id="kayit-kapat">Vazgeç</button>
+      </header>
+      <fieldset class="secim ikili">
+        <legend class="gizli">Kayıt türü</legend>
+        <label><input type="radio" name="tur" value="gider" checked><span>Harcama</span></label>
+        <label><input type="radio" name="tur" value="gelir"><span>Ek gelir</span></label>
+      </fieldset>
+      <label class="alan">Tutar
+        <span class="tutar-kutusu"><span aria-hidden="true">₺</span><input id="kayit-tutar" inputmode="decimal" autocomplete="off" placeholder="0"></span>
+      </label>
+      <fieldset class="secim kategoriler" id="kategori-alani">
+        <legend>Kategori</legend>
+      </fieldset>
+      <div class="yan-yana">
+        <label class="alan">Not (isteğe bağlı)<input id="kayit-not" maxlength="80" autocomplete="off"></label>
+        <label class="alan">Tarih<input id="kayit-tarih" type="date"></label>
+      </div>
+      <p class="hata" id="kayit-hata" role="alert"></p>
+      <button class="birincil" type="submit">Kaydet</button>
+      <button class="tehlike" type="button" id="kayit-sil" hidden>Kaydı sil</button>
+    </form>
+  </dialog>
+
+  <div id="bildirim" role="status" aria-live="polite"></div>
+  <noscript>Bu uygulamanın çalışması için JavaScript açık olmalı.</noscript>
+</body>
+</html>
