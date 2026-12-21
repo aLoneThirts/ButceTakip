@@ -87,13 +87,19 @@ export function donemBul(tarih, maasGunu) {
 const topla = (liste) => liste.reduce((t, k) => t + k.tutar, 0);
 const icinde = (tarih, donem) => tarih >= donem.bas && tarih <= donem.bit;
 
+/** Bu ay borçlara gidecek para: asgari ödemeler + ek. Kalan borçtan fazla olamaz. */
+export function aylikOdeme(borclar, ek) {
+  const asgari = borclar.reduce((t, b) => t + Math.min(b.asgari, b.kalan), 0);
+  return Math.min(asgari + ek, borclar.reduce((t, b) => t + b.kalan, 0));
+}
+
 /**
  * Bugünün durumu.
  * Uygulamaya dönem ortasında başlandıysa maaşın ne kadarının önceden harcandığı bilinmez;
  * o dönemde maaş yerine kullanıcının girdiği "elimdeki para" ve ondan sonraki kayıtlar esas alınır.
  */
 export function durumHesapla(veri, bugun) {
-  const { ayarlar, sabitler, kayitlar, baslangic } = veri;
+  const { ayarlar, sabitler, kayitlar, baslangic, borclar, borcEk } = veri;
   const donem = donemBul(bugun, ayarlar.maasGunu);
   const kalanGun = gunFarki(bugun, donem.bit) + 1;
   const ozel = baslangic && icinde(baslangic.tarih, donem) ? baslangic : null;
@@ -101,7 +107,7 @@ export function durumHesapla(veri, bugun) {
   const sayilan = kayitlar.filter((k) => icinde(k.tarih, donem)
     && (!ozel || (k.tarih >= ozel.tarih && k.olusturma >= ozel.zaman)));
   const giderler = sayilan.filter((k) => k.tur === 'gider');
-  const havuz = (ozel ? ozel.tutar : ayarlar.gelir - topla(sabitler))
+  const havuz = (ozel ? ozel.tutar : ayarlar.gelir - topla(sabitler) - aylikOdeme(borclar, borcEk))
     + topla(sayilan.filter((k) => k.tur === 'gelir'));
 
   const harcanan = topla(giderler);
@@ -128,4 +134,45 @@ export function kategoriOzeti(kayitlar, donem) {
     .filter((s) => s.tutar > 0)
     .sort((a, b) => b.tutar - a.tutar);
   return { toplam, satirlar };
+}
+
+/* ---------- Grafik verileri ---------- */
+
+/** Eksenin üst sınırı: en büyük değeri aşan, yarısı da düzgün yazılan yuvarlak tutar. */
+export function temizTavan(kurus) {
+  let basamak = 100;
+  while (basamak * 10 < kurus) basamak *= 10;
+  return [1, 2, 4, 6, 8, 10].map((c) => c * basamak).find((t) => t >= kurus);
+}
+
+/** Dönemin başından bugüne (geçmiş dönemde sonuna) kadar her günün harcaması. */
+export function gunlukSeri(kayitlar, donem, bugun) {
+  const son = bugun < donem.bit ? bugun : donem.bit;
+  const giderler = kayitlar.filter((k) => k.tur === 'gider');
+  return Array.from({ length: gunFarki(donem.bas, son) + 1 }, (_, i) => {
+    const tarih = gunEkle(donem.bas, i);
+    return { tarih, tutar: topla(giderler.filter((k) => k.tarih === tarih)) };
+  });
+}
+
+/** Bugünün dönemi dahil son n dönemin toplam harcaması, eskiden yeniye. */
+export function sonDonemler(kayitlar, maasGunu, bugun, n) {
+  const seri = [];
+  for (let donem = donemBul(bugun, maasGunu); seri.length < n; donem = donemBul(gunEkle(donem.bas, -1), maasGunu)) {
+    seri.unshift({ donem, tutar: kategoriOzeti(kayitlar, donem).toplam });
+  }
+  return seri;
+}
+
+/** Son 8 haftada, pazartesiden pazara, haftanın her gününde ortalama harcama. */
+export function haftaGunleri(kayitlar, bugun) {
+  const giderler = kayitlar.filter((k) => k.tur === 'gider' && k.tarih <= bugun);
+  const ilk = giderler.reduce((t, k) => (k.tarih < t ? k.tarih : t), bugun);
+  const pencere = gunEkle(bugun, -55);
+  const bas = ilk > pencere ? ilk : pencere;
+  const gunler = Array.from({ length: 7 }, () => ({ toplam: 0, sayi: 0 }));
+  const sira = (tarih) => (new Date(`${tarih}T00:00:00Z`).getUTCDay() + 6) % 7;
+  for (let t = bas; t <= bugun; t = gunEkle(t, 1)) gunler[sira(t)].sayi++;
+  for (const k of giderler) if (k.tarih >= bas) gunler[sira(k.tarih)].toplam += k.tutar;
+  return gunler.map((g) => (g.sayi ? Math.round(g.toplam / g.sayi) : 0));
 }

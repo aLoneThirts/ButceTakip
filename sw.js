@@ -1,8 +1,9 @@
 // İnternetsiz açılış: önce telefondaki kopya gösterilir, varsa yeni sürüm arka planda
 // indirilir ve bir sonraki açılışta kullanılır.
-const KOPYA = 'butce-takip-v1';
+const KOPYA = 'butce-takip-v2';
 const DOSYALAR = [
   './', 'css/style.css', 'js/app.js', 'js/hesap.js', 'js/depo.js',
+  'js/kasa.js', 'js/borc.js', 'js/dom.js', 'js/grafik.js', 'js/giris.js',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

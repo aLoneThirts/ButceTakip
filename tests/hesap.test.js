@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   tutarOku, tutarYaz, tutarKutuya, donemBul, durumHesapla, kategoriOzeti, gunFarki, gunEkle, tarihGecerli,
+  temizTavan, gunlukSeri, sonDonemler, haftaGunleri,
 } from '../js/hesap.js';
 
 const gider = (tarih, lira, ek = {}) => ({
@@ -9,7 +10,7 @@ const gider = (tarih, lira, ek = {}) => ({
 });
 const veri = (ek = {}) => ({
   surum: 1, ayarlar: { gelir: 4_000_000, maasGunu: 1 }, baslangic: null,
-  sabitler: [{ id: 'k', ad: 'Kira', tutar: 900_000 }], kayitlar: [], ...ek,
+  sabitler: [{ id: 'k', ad: 'Kira', tutar: 900_000 }], kayitlar: [], borclar: [], borcEk: 0, borcYontemi: 'faiz', ...ek,
 });
 
 test('tutar yazımları doğru okunur', () => {
@@ -132,4 +133,37 @@ test('kategori özeti sıralı ve toplamı tutarlıdır', () => {
   const o = kategoriOzeti(kayitlar, donemBul('2026-12-21', 1));
   assert.equal(o.toplam, 32_000);
   assert.deepEqual(o.satirlar.map((s) => [s.kategori.id, s.tutar]), [['yemek', 20_000], ['market', 12_000]]);
+});
+
+test('borç ödemesi harcanabilir paradan düşer', () => {
+  const borclar = [{ id: 'b', ad: 'Kart', ilk: 2_000_000, kalan: 2_000_000, oran: 400, asgari: 400_000 }];
+  assert.equal(durumHesapla(veri({ borclar, borcEk: 100_000 }), '2026-12-01').kalan, 2_600_000);
+  // Kalan borç az ise ondan fazlası düşülmez.
+  assert.equal(durumHesapla(veri({ borclar: [{ ...borclar[0], kalan: 50_000 }], borcEk: 100_000 }), '2026-12-01').kalan, 3_050_000);
+});
+
+test('grafik ekseni değeri her zaman kapsar ve boş yer bırakmaz', () => {
+  for (const k of [0, 1, 99, 100, 101, 18_550, 125_000, 999_999, 1_000_000, 123_456_789]) {
+    const t = temizTavan(k);
+    assert.ok(t >= k && (k <= 100 || t <= k * 2), `${k} -> ${t}`);
+  }
+});
+
+test('günlük seri dönem başından bugüne gider ve boş günleri sıfır gösterir', () => {
+  const kayitlar = [gider('2026-12-01', 10), gider('2026-12-03', 20), gider('2026-12-03', 5), gider('2026-11-30', 99)];
+  const s = gunlukSeri(kayitlar, donemBul('2026-12-04', 1), '2026-12-04');
+  assert.deepEqual(s.map((g) => g.tutar), [1000, 0, 2500, 0]);
+});
+
+test('son dönemler eskiden yeniye sıralanır', () => {
+  const s = sonDonemler([gider('2026-12-02', 10), gider('2026-10-31', 30)], 1, '2026-12-21', 3);
+  assert.deepEqual(s.map((d) => [d.donem.bas, d.tutar]), [['2026-10-01', 3000], ['2026-11-01', 0], ['2026-12-01', 1000]]);
+});
+
+test('hafta günü ortalaması geçen gün sayısına bölünür', () => {
+  // 7 Aralık 2026 pazartesi; 21'ine kadar üç pazartesi, iki salı var.
+  const g = haftaGunleri([gider('2026-12-07', 300), gider('2026-12-15', 100)], '2026-12-21');
+  assert.equal(g[0], 10_000);
+  assert.equal(g[1], 5_000);
+  assert.deepEqual(g.slice(2), [0, 0, 0, 0, 0]);
 });

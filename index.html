@@ -20,13 +20,24 @@
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
-  <main id="ekran"></main>
+  <main>
+    <div id="kapi" class="sayfa" hidden></div>
+    <div id="sayfalar" hidden>
+      <section class="sayfa" data-sekme="bugun" aria-label="Bugün"></section>
+      <section class="sayfa" data-sekme="ozet" aria-label="Özet"></section>
+      <section class="sayfa" data-sekme="grafik" aria-label="Grafikler"></section>
+      <section class="sayfa" data-sekme="borc" aria-label="Borçlar"></section>
+      <section class="sayfa" data-sekme="ayarlar" aria-label="Ayarlar"></section>
+    </div>
+  </main>
 
   <button id="ekle" class="birincil ekle" type="button" hidden>Harcama ekle</button>
 
   <nav id="sekmeler" aria-label="Bölümler" hidden>
     <button type="button" data-sekme="bugun">Bugün</button>
     <button type="button" data-sekme="ozet">Özet</button>
+    <button type="button" data-sekme="grafik">Grafikler</button>
+    <button type="button" data-sekme="borc">Borçlar</button>
     <button type="button" data-sekme="ayarlar">Ayarlar</button>
   </nav>
 
@@ -54,6 +65,27 @@
       <p class="hata" id="kayit-hata" role="alert"></p>
       <button class="birincil" type="submit">Kaydet</button>
       <button class="tehlike" type="button" id="kayit-sil" hidden>Kaydı sil</button>
+    </form>
+  </dialog>
+
+  <dialog id="borc-penceresi" aria-labelledby="borc-baslik">
+    <form id="borc-formu" novalidate>
+      <header>
+        <h2 id="borc-baslik">Borç ekle</h2>
+        <button type="button" class="yazi-dugme" id="borc-kapat">Vazgeç</button>
+      </header>
+      <label class="alan">Borcun adı<input id="borc-ad" maxlength="40" autocomplete="off" placeholder="Örn. Kredi kartı"></label>
+      <label class="alan">Kalan borç
+        <span class="tutar-kutusu"><span aria-hidden="true">₺</span><input id="borc-kalan" inputmode="decimal" autocomplete="off"></span>
+      </label>
+      <div class="yan-yana">
+        <label class="alan">Aylık faiz (%)<input id="borc-oran" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+        <label class="alan">Aylık en az ödeme<input id="borc-asgari" inputmode="decimal" autocomplete="off"></label>
+      </div>
+      <p class="ikincil">Faizi kart ekstrende veya kredi sözleşmende bulursun. Birine olan faizsiz borçta boş bırak.</p>
+      <p class="hata" id="borc-hata" role="alert"></p>
+      <button class="birincil" type="submit">Kaydet</button>
+      <button class="tehlike" type="button" id="borc-sil" hidden>Borcu sil</button>
     </form>
   </dialog>
 

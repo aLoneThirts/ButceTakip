@@ -1,14 +1,20 @@
 // Verinin telefonda saklanması ve yedeklenmesi. Hiçbir şey internete gönderilmez.
 import { KATEGORILER, EN_BUYUK_TUTAR, tarihGecerli } from './hesap.js';
+import { kasaDogrula } from './kasa.js';
 
-const ANAHTAR = 'butce-takip';
+export const KASA = 'butce-takip-kasa'; // şifreli kayıt
+const ONCEKI = 'butce-takip-kasa-onceki'; // yedek yüklenirken bir önceki kasa
+const ACIK = 'butce-takip'; // ilk sürümün şifresiz kaydı
 
 export const bosVeri = () => ({
-  surum: 1,
+  surum: 2,
   ayarlar: null, // { gelir, maasGunu }
   baslangic: null, // { tarih, zaman, tutar }
   sabitler: [], // { id, ad, tutar }
   kayitlar: [], // { id, tur, tutar, kategori, not, tarih, olusturma }
+  borclar: [], // { id, ad, ilk, kalan, oran, asgari } — oran: aylık yüzde × 100
+  borcEk: 0,
+  borcYontemi: 'faiz',
 });
 
 // crypto.randomUUID yalnızca https'te var; bu her yerde çalışır.
@@ -17,11 +23,13 @@ export const yeniId = () => Date.now().toString(36) + Math.random().toString(36)
 const tamSayi = (n, enAz, enCok) => Number.isSafeInteger(n) && n >= enAz && n <= enCok;
 const metin = (s, uzunluk) => typeof s === 'string' && s.length <= uzunluk;
 
-/** Verinin biçimini denetler ve yalnızca bilinen alanları alır; bozuksa hata verir. */
+/** Verinin biçimini denetler ve yalnızca bilinen alanları alır; bozuksa hata verir. İlk sürümü yeniye çevirir. */
 export function dogrula(v) {
   const sart = (kosul) => { if (!kosul) throw new Error('Geçersiz bütçe verisi'); };
-  sart(v && typeof v === 'object' && v.surum === 1);
-  sart(Array.isArray(v.sabitler) && Array.isArray(v.kayitlar));
+  sart(v && typeof v === 'object' && (v.surum === 1 || v.surum === 2));
+  if (v.surum === 1) v = { ...v, borclar: [], borcEk: 0, borcYontemi: 'faiz' };
+  sart(Array.isArray(v.sabitler) && Array.isArray(v.kayitlar) && Array.isArray(v.borclar));
+  sart(tamSayi(v.borcEk, 0, EN_BUYUK_TUTAR) && ['faiz', 'kucuk'].includes(v.borcYontemi));
 
   let ayarlar = null;
   if (v.ayarlar !== null) {
@@ -47,24 +55,50 @@ export function dogrula(v) {
       not: k.not, tarih: k.tarih, olusturma: k.olusturma,
     };
   });
-  return { surum: 1, ayarlar, baslangic, sabitler, kayitlar };
+  const borclar = v.borclar.map((b) => {
+    sart(metin(b?.id, 60) && metin(b.ad, 60) && tamSayi(b.oran, 0, 10_000));
+    sart(tamSayi(b.kalan, 0, EN_BUYUK_TUTAR) && tamSayi(b.ilk, 1, EN_BUYUK_TUTAR) && tamSayi(b.asgari, 0, EN_BUYUK_TUTAR));
+    return { id: b.id, ad: b.ad, ilk: b.ilk, kalan: b.kalan, oran: b.oran, asgari: b.asgari };
+  });
+  return { surum: 2, ayarlar, baslangic, sabitler, kayitlar, borclar, borcEk: v.borcEk, borcYontemi: v.borcYontemi };
 }
 
-/** Kayıtlı veriyi okur. Okunamazsa ham hâlini ayrı bir anahtarda saklar ki kaybolmasın. */
-export function yukle(depo = localStorage) {
-  const ham = depo.getItem(ANAHTAR);
-  if (ham === null) return { veri: bosVeri(), bozuk: false };
+/** Kaydı okur; okunamazsa ham hâlini ayrı bir anahtara alır ki kaybolmasın. */
+function oku(anahtar, denetle, depo) {
+  const ham = depo.getItem(anahtar);
+  if (ham === null) return { deger: null, bozuk: false };
   try {
-    return { veri: dogrula(JSON.parse(ham)), bozuk: false };
+    return { deger: denetle(JSON.parse(ham)), bozuk: false };
   } catch {
-    depo.setItem(`${ANAHTAR}-bozuk-${Date.now()}`, ham);
-    return { veri: bosVeri(), bozuk: true };
+    depo.setItem(`${anahtar}-bozuk-${Date.now()}`, ham);
+    depo.removeItem(anahtar);
+    return { deger: null, bozuk: true };
   }
 }
+export const kasaOku = (depo = localStorage) => oku(KASA, kasaDogrula, depo);
+export const acikVeriOku = (depo = localStorage) => oku(ACIK, dogrula, depo);
+export const kasaYaz = (kasa, depo = localStorage) => depo.setItem(KASA, JSON.stringify(kasa));
+export const acikVeriSil = (depo = localStorage) => depo.removeItem(ACIK);
+export const kasaSil = (depo = localStorage) => { depo.removeItem(KASA); depo.removeItem(ONCEKI); };
 
-export function kaydet(veri, depo = localStorage) {
-  depo.setItem(ANAHTAR, JSON.stringify(veri));
+/** Yedekteki kasayı yerleştirir; şifresi doğrulanana kadar öncekini de tutar. */
+export function kasaDegistir(kasa, depo = localStorage) {
+  const eski = depo.getItem(KASA);
+  if (eski !== null && depo.getItem(ONCEKI) === null) depo.setItem(ONCEKI, eski);
+  kasaYaz(kasa, depo);
+}
+export const oncekiVar = (depo = localStorage) => depo.getItem(ONCEKI) !== null;
+export const oncekiSil = (depo = localStorage) => depo.removeItem(ONCEKI);
+export function oncekineDon(depo = localStorage) {
+  depo.setItem(KASA, depo.getItem(ONCEKI));
+  oncekiSil(depo);
 }
 
-export const yedekYap = (veri) => JSON.stringify(veri, null, 2);
-export const yedekOku = (metinVeri) => dogrula(JSON.parse(metinVeri));
+/** Yedek dosyası: şifreli kasa ya da ilk sürümün şifresiz yedeği. */
+export function yedekOku(metinVeri) {
+  const v = JSON.parse(metinVeri);
+  if (v?.kasa) return { kasa: kasaDogrula(v) };
+  const veri = dogrula(v);
+  if (!veri.ayarlar) throw new Error('Boş yedek');
+  return { veri };
+}
