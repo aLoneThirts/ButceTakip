@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { limitDurumu, limitYazisi, vadeTarihi, yaklasanOdemeler, yedekHatirlatmasi, yedekErteleme } from '../js/hatirlat.js';
+import { limitDurumu, limitYazisi, vadeTarihi, yaklasanBorclar, yaklasanOdemeler, yedekHatirlatmasi, yedekErteleme } from '../js/hatirlat.js';
 import { donemBul, gunEkle } from '../js/hesap.js';
 import { bosVeri } from '../js/depo.js';
 
@@ -57,4 +57,57 @@ test('yedek hatırlatması zamanında çıkar ve ertelenebilir', () => {
   const ertelendi = { tarih: null, ertele: yedekErteleme('2026-12-21') };
   assert.equal(yedekHatirlatmasi(veri({ kayitlar, yedek: ertelendi }), '2026-12-23'), null);
   assert.ok(yedekHatirlatmasi(veri({ kayitlar, yedek: ertelendi }), '2026-12-24'));
+});
+
+const kart = (ek = {}) => ({ id: 'kart', ad: 'Kredi kartı', tur: 'borc', ilk: 2_000_000, kalan: 1_000_000, oran: 400, asgari: 200_000, gun: 24, ...ek });
+const odeme = (tarih, lira, borcId = 'kart') => ({ id: `${tarih}-${lira}`, borcId, tutar: lira * 100, tarih, olusturma: 1 });
+// Ödeme yazılınca borcun kalanı da azalır; testler bunu taklit eder.
+const borcVeri = (maasGunu, borc, odemeler = []) => veri({
+  ayarlar: { gelir: 4_000_000, maasGunu },
+  borclar: [{ ...borc, kalan: borc.kalan - odemeler.reduce((t, o) => t + o.tutar, 0) }],
+  borcOdemeleri: odemeler,
+});
+const ozetle = (liste) => liste.map((o) => [o.borc.id, o.tarih, o.kalanGun, o.odenen, o.kalanOdeme]);
+
+test('borcun son ödeme günü yaklaşınca en az ödemesi hatırlatılır', () => {
+  assert.deepEqual(ozetle(yaklasanBorclar(borcVeri(1, kart()), '2026-12-21')), [['kart', '2026-12-24', 3, 0, 200_000]]);
+  assert.deepEqual(yaklasanBorclar(borcVeri(1, kart()), '2026-12-16'), [], '8 gün kala henüz görünmez');
+  // Eksik ödeme: kalanı gösterilir. Tamamı ödenince kalkar.
+  assert.deepEqual(ozetle(yaklasanBorclar(borcVeri(1, kart(), [odeme('2026-12-10', 500)]), '2026-12-21')), [['kart', '2026-12-24', 3, 50_000, 150_000]]);
+  assert.deepEqual(yaklasanBorclar(borcVeri(1, kart(), [odeme('2026-12-10', 500), odeme('2026-12-20', 1500)]), '2026-12-21'), []);
+  assert.deepEqual(yaklasanBorclar(borcVeri(1, kart(), [odeme('2026-12-20', 3000)]), '2026-12-21'), [], 'fazla ödeme');
+  // Günü geçmiş ve ödenmemiş.
+  assert.deepEqual(ozetle(yaklasanBorclar(borcVeri(1, kart()), '2026-12-27')), [['kart', '2026-12-24', -3, 0, 200_000]]);
+});
+
+test('borç hatırlatması gereksiz yere çıkmaz', () => {
+  assert.deepEqual(yaklasanBorclar(borcVeri(1, kart({ gun: null })), '2026-12-21'), [], 'günü yok');
+  assert.deepEqual(yaklasanBorclar(borcVeri(1, kart({ kalan: 0 })), '2026-12-21'), [], 'borç bitti');
+  assert.deepEqual(yaklasanBorclar(borcVeri(1, kart({ tur: 'avans', asgari: 0 })), '2026-12-21'), [], 'avans hesap');
+  // Kalan borç en az ödemeden küçükse kalan borç kadar istenir.
+  assert.deepEqual(ozetle(yaklasanBorclar(borcVeri(1, kart({ kalan: 80_000 })), '2026-12-21')), [['kart', '2026-12-24', 3, 0, 80_000]]);
+  assert.deepEqual(yaklasanBorclar(borcVeri(1, kart({ kalan: 80_000 }), [odeme('2026-12-05', 800)]), '2026-12-21'), [], 'son ödemeyle bitti');
+});
+
+test('maaş dönemi ile son ödeme günü farklı aylara düşebilir', () => {
+  // Maaş 15'inde, kart ayın 5'inde: 15 Aralık - 14 Ocak dönemi 5 Ocak'ı öder.
+  const v = borcVeri(15, kart({ gun: 5 }));
+  assert.deepEqual(yaklasanBorclar(v, '2026-12-21'), [], '15 gün var');
+  assert.deepEqual(ozetle(yaklasanBorclar(v, '2026-12-29')), [['kart', '2027-01-05', 7, 0, 200_000]]);
+  assert.deepEqual(ozetle(yaklasanBorclar(v, '2027-01-08')), [['kart', '2027-01-05', -3, 0, 200_000]]);
+  // Bu dönemde (maaştan sonra) yapılan ödeme sayılır, önceki dönemin ödemesi sayılmaz.
+  assert.deepEqual(yaklasanBorclar(borcVeri(15, kart({ gun: 5 }), [odeme('2026-12-16', 2000)]), '2027-01-03'), []);
+  assert.equal(yaklasanBorclar(borcVeri(15, kart({ gun: 5 }), [odeme('2026-12-10', 2000)]), '2027-01-03')[0].kalanOdeme, 200_000);
+  // Yeni dönemde sıradaki ay beklenir.
+  assert.deepEqual(yaklasanBorclar(v, '2027-01-16'), []);
+  assert.deepEqual(ozetle(yaklasanBorclar(v, '2027-02-01')), [['kart', '2027-02-05', 4, 0, 200_000]]);
+  // Yıl dönümü: maaş 20'sinde, kart 2'sinde.
+  assert.deepEqual(ozetle(yaklasanBorclar(borcVeri(20, kart({ gun: 2 })), '2026-12-28')), [['kart', '2027-01-02', 5, 0, 200_000]]);
+});
+
+test('kısa aylarda son ödeme günü ayın son gününe iner', () => {
+  assert.equal(yaklasanBorclar(borcVeri(1, kart({ gun: 31 })), '2027-02-25')[0].tarih, '2027-02-28');
+  assert.equal(yaklasanBorclar(borcVeri(1, kart({ gun: 30 })), '2027-02-25')[0].tarih, '2027-02-28');
+  assert.equal(yaklasanBorclar(borcVeri(1, kart({ gun: 31 })), '2026-11-28')[0].tarih, '2026-11-30');
+  assert.equal(yaklasanBorclar(borcVeri(1, kart({ gun: 29 })), '2028-02-25')[0].tarih, '2028-02-29', 'artık yıl');
 });

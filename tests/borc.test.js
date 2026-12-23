@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aylikFaiz, borcPlani, onerilerUret } from '../js/borc.js';
+import { alsamMi, aylikFaiz, borcPlani, onerilerUret } from '../js/borc.js';
 import { bosVeri } from '../js/depo.js';
 
 const borc = (ad, lira, oran, asgari) => ({ id: ad, ad, ilk: lira * 100, kalan: lira * 100, oran, asgari: asgari * 100 });
@@ -66,4 +66,45 @@ test('avans hesap planı: yalnız faiz ödenirse bitmez, ek ödemeyle biter', ()
   assert.equal(iki.sira.length, 2);
   const oneriler = onerilerUret({ ...bosVeri(), ayarlar: { gelir: 4_000_000, maasGunu: 1 }, borclar: [avans] }, '2026-12-21').join(' ');
   assert.match(oneriler, /“avans” hesabına her gün yaklaşık ₺17,68 faiz/);
+});
+
+const butce = (borclar = []) => ({ ...bosVeri(), ayarlar: { gelir: 4_000_000, maasGunu: 1 }, borclar: borclar.map((b) => ({ tur: 'borc', gun: null, ...b })) });
+
+test('alsam mı: kalan para ve günlük sınır nasıl değişir', () => {
+  // 22 Aralık, 31 Aralık'a kadar 10 gün, 40.000 TL: günde 4.000 TL.
+  const v = butce();
+  const kucuk = alsamMi(v, '2026-12-22', 50_000);
+  assert.deepEqual([kucuk.kalanOnce, kucuk.kalanSonra, kucuk.sinirOnce, kucuk.sinirSonra, kucuk.asim, kucuk.borc], [4_000_000, 3_950_000, 400_000, 395_000, null, null]);
+  const buyuk = alsamMi(v, '2026-12-22', 500_000);
+  assert.deepEqual([buyuk.sinirSonra, buyuk.asim], [350_000, 'gun']);
+  const cokBuyuk = alsamMi(v, '2026-12-22', 5_000_000);
+  assert.deepEqual([cokBuyuk.kalanSonra, cokBuyuk.asim], [-1_000_000, 'donem']);
+  // Bugün harcanan, bugünkü hakkı azaltır.
+  const harcadi = { ...v, kayitlar: [{ id: 'k', tur: 'gider', tutar: 380_000, kategori: 'market', not: '', tarih: '2026-12-22', olusturma: 1 }] };
+  assert.equal(alsamMi(harcadi, '2026-12-22', 50_000).asim, 'gun');
+  assert.equal(alsamMi(harcadi, '2026-12-22', 50_000).sinirOnce, 400_000);
+});
+
+test('alsam mı: aynı para faizi en yüksek borca gitse ne kazanılır', () => {
+  const borclar = [
+    { id: 'kredi', ad: 'Kredi', ilk: 500_000, kalan: 500_000, oran: 200, asgari: 100_000 },
+    { id: 'kart', ad: 'Kart', ilk: 1_000_000, kalan: 1_000_000, oran: 400, asgari: 200_000 },
+  ];
+  const v = butce(borclar);
+  const once = JSON.stringify(v);
+  const a = alsamMi(v, '2026-12-22', 50_000);
+  assert.equal(JSON.stringify(v), once, 'hiçbir şey değişmez');
+  assert.equal(a.borc.hedef.id, 'kart');
+  assert.equal(a.borc.yatan, 50_000);
+  assert.equal(a.borc.aylik, 2_000); // 500 TL × %4
+  const elle = borcPlani(v.borclar, 0, 'faiz').faiz - borcPlani([v.borclar[0], { ...v.borclar[1], kalan: 950_000 }], 0, 'faiz').faiz;
+  assert.equal(a.borc.toplam, elle);
+  assert.ok(a.borc.toplam > a.borc.aylik);
+  // Borçların hepsinden fazlası: sıradakine de gider, borç hemen biter.
+  const hepsi = alsamMi(v, '2026-12-22', 2_000_000);
+  assert.equal(hepsi.borc.yatan, 1_500_000);
+  assert.equal(hepsi.borc.erken, borcPlani(v.borclar, 0, 'faiz').ay);
+  // Faizsiz borç ya da bitmiş borç varsa faiz kısmı çıkmaz.
+  assert.equal(alsamMi(butce([{ ...borclar[0], oran: 0 }]), '2026-12-22', 50_000).borc, null);
+  assert.equal(alsamMi(butce([{ ...borclar[1], kalan: 0 }]), '2026-12-22', 50_000).borc, null);
 });

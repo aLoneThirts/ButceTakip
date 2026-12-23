@@ -1,5 +1,5 @@
 // Bugün ekranındaki uyarı ve hatırlatmaların hesapları.
-import { KATEGORILER, donemBul, gunEkle, gunFarki, kategoriOzeti, tutarYaz, yerelTarih } from './hesap.js';
+import { KATEGORILER, donemBul, enAzOdeme, gunEkle, gunFarki, kategoriOzeti, tutarYaz, yerelTarih } from './hesap.js';
 
 const LIMIT_UYARI = 0.8; // Limitin bu kadarı dolunca uyarılır
 const ODEME_UYARI_GUN = 7;
@@ -43,6 +43,27 @@ export function yaklasanOdemeler(veri, bugun) {
       return { sabit, tarih, kalanGun: gunFarki(bugun, tarih) };
     })
     .filter((o) => o.kalanGun <= ODEME_UYARI_GUN)
+    .sort((a, b) => a.kalanGun - b.kalanGun);
+}
+
+/**
+ * Son ödeme günü yazılmış borçlardan bu dönem en az ödemesi tamamlanmamış, günü yaklaşan veya geçmiş olanlar.
+ * Dönemin ödemeleri, borcun dönem başındaki hâline göre hesaplanan en az ödemeden düşülür; kalan "kalanOdeme"dir.
+ * Avans hesabın zorunlu ödeme günü yoktur, bu yüzden hatırlatılmaz.
+ */
+export function yaklasanBorclar(veri, bugun) {
+  const donem = donemBul(bugun, veri.ayarlar.maasGunu);
+  return veri.borclar
+    .filter((b) => b.gun && b.tur !== 'avans' && b.kalan > 0)
+    .map((borc) => {
+      const odenen = veri.borcOdemeleri
+        .filter((o) => o.borcId === borc.id && o.tarih >= donem.bas && o.tarih <= donem.bit)
+        .reduce((t, o) => t + o.tutar, 0);
+      const enAz = enAzOdeme({ ...borc, kalan: borc.kalan + odenen });
+      const tarih = vadeTarihi(borc.gun, donem);
+      return { borc, tarih, kalanGun: gunFarki(bugun, tarih), enAz, odenen, kalanOdeme: Math.min(enAz - odenen, borc.kalan) };
+    })
+    .filter((o) => o.kalanOdeme > 0 && o.kalanGun <= ODEME_UYARI_GUN)
     .sort((a, b) => a.kalanGun - b.kalanGun);
 }
 

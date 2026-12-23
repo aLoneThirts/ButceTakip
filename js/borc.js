@@ -1,6 +1,6 @@
 // Borç kapatma hesapları. Genel bir hesaplayıcıdır, finansal danışmanlık değildir.
 // Oranlar aylık yüzdenin yüz katıdır: %4,25 -> 425.
-import { aylikOdeme, borcFaizi, donemBul, gunEkle, gunFarki, kategoriOzeti, sonDonemler, tutarYaz } from './hesap.js';
+import { aylikOdeme, borcFaizi, donemBul, durumHesapla, gunEkle, gunFarki, kategoriOzeti, sonDonemler, tutarYaz } from './hesap.js';
 
 export const YONTEMLER = {
   faiz: { ad: 'En az faiz', aciklama: 'Ek para önce faizi en yüksek borca gider.', sirala: (a, b) => b.oran - a.oran || a.kalan - b.kalan },
@@ -121,4 +121,41 @@ export function onerilerUret(veri, bugun) {
   if (faiz > 0) oneriler.push('Bu borçlar bitene kadar karta yeni taksit eklememeye çalış; yeni borç planı uzatır.');
   if (acik.length > 1) oneriler.push('Bir borç kapanınca onun ödemesini harcamaya katma, sıradaki borca aktar. Plan bunu varsayıyor.');
   return oneriler;
+}
+
+/**
+ * "Alsam mı?": bir şey bugün alınırsa bu dönemin parası ve günlük sınır ne olur? Hiçbir şey kaydetmez.
+ * Borç varsa aynı paranın faizi en yüksek borca (o kapanırsa sıradakine) yatırılması da hesaplanır.
+ * asim: 'donem' (bu dönemin parası yetmiyor), 'gun' (bugünkü sınırı aşıyor) veya null.
+ */
+export function alsamMi(veri, bugun, fiyat) {
+  const d = durumHesapla(veri, bugun);
+  const sinirSonra = Math.floor((d.kalan + d.bugunHarcanan - fiyat) / d.kalanGun);
+  const sonuc = {
+    kalanOnce: d.kalan, kalanSonra: d.kalan - fiyat, sinirOnce: d.gunlukSinir, sinirSonra, kalanGun: d.kalanGun,
+    asim: d.kalan - fiyat < 0 ? 'donem' : fiyat > d.bugunKalan ? 'gun' : null, borc: null,
+  };
+  const acik = veri.borclar.filter((b) => b.kalan > 0);
+  const faizli = acik.filter((b) => b.oran > 0).sort(YONTEMLER.faiz.sirala);
+  if (!faizli.length) return sonuc;
+
+  let para = fiyat;
+  const azalan = new Map();
+  for (const b of faizli) {
+    const pay = Math.min(para, b.kalan);
+    if (pay) azalan.set(b.id, pay);
+    para -= pay;
+  }
+  const sonra = acik.map((b) => ({ ...b, kalan: b.kalan - (azalan.get(b.id) ?? 0) }));
+  const once = borcPlani(acik, veri.borcEk, veri.borcYontemi);
+  const yeni = sonra.some((b) => b.kalan > 0) ? borcPlani(sonra, veri.borcEk, veri.borcYontemi) : { ay: 0, faiz: 0, sira: [] };
+  sonuc.borc = {
+    hedef: faizli[0],
+    yatan: fiyat - para,
+    aylik: aylikFaiz(acik) - aylikFaiz(sonra),
+    toplam: once && yeni ? once.faiz - yeni.faiz : null,
+    erken: once && yeni ? once.ay - yeni.ay : null,
+    biterMi: !once && yeni ? yeni.ay : null, // Şu anki ödemeyle bitmeyen borç bu parayla bitiyorsa kaç ayda
+  };
+  return sonuc;
 }

@@ -6,6 +6,8 @@ Maaş gününe kadar **bugün ne kadar harcayabileceğini** gösteren, iPhone'da
 - Hesap cihazda oluşur. Kayıtlar ve yedekler şifreden türetilen anahtarla şifrelenir (PBKDF2, AES-GCM); yalnızca hesap adı açık durur. Unutulan şifre kurtarılamaz.
 - Sekmeler: Bugün, Özet, Grafikler, Borçlar, Ayarlar. Sayfayı kaydırarak veya parmağı alt menüde gezdirerek geçilir.
 - Kategori limiti, hızlı kayıt, fatura takvimi ve yedek hatırlatması. Hatırlatmalar uygulama açıkken görünür.
+- Borçlara isteğe bağlı son ödeme günü: günü yaklaşınca (7 gün kala) veya geçince Bugün ekranında en az ödemenin kalanı hatırlatılır.
+- "Alsam mı?": Bugün ekranında bir fiyat yazınca bu dönemin kalan parası ve günlük sınırın nasıl değişeceği, borç varsa aynı paranın faizi en yüksek borca gitmesinin faize etkisi görünür. Hiçbir şey kaydedilmez.
 - Borç danışmanı: hazır soruları telefonda cevaplar, serbest soruları isteğe bağlı olarak Groq'taki `openai/gpt-oss-120b` modeline sorar. Groq'un ücretsiz hesabı yeterlidir.
 - Yapay zekâ dışındaki her şey ilk açılıştan sonra internetsiz çalışır.
 - Kurulacak paket veya derleme adımı yoktur: düz HTML, CSS ve JavaScript.
@@ -19,6 +21,8 @@ Maaş gününe kadar **bugün ne kadar harcayabileceğini** gösteren, iPhone'da
 - Borç ödemesi yazılınca kalan borç azalır, harcama sınırı değişmez; plandan fazla ödenen kısım sınırdan düşer.
 - Önceki dönemden artan para yeni döneme eklenmez.
 - Borç planı her ay faizi ekler, asgarileri öder, kalanı seçilen yönteme göre dağıtır. Finansal danışmanlık değildir.
+- Borç hatırlatması: maaş dönemine düşen son ödeme günü esas alınır; ay kısaysa ayın son günü sayılır. O dönem yazılan ödemeler, borcun dönem başındaki en az ödemesinden düşülür. Avans hesapta ödeme günü sorulmaz.
+- "Alsam mı?" hesabı: yeni günlük sınır = (gün başındaki harcanabilir para − fiyat) ÷ bugün dahil kalan gün. Faiz kazancı, borç planının fiyat kadar düşük borçla yeniden hesaplanmasıyla bulunur.
 - Avans hesap (kredili mevduat hesabı) faizi = tutar × aylık faiz × gün ÷ 30, üstüne %15 KKDF ve %15 BSMV. En az ödemesi işleyen faizdir. Diğer borçlarda vergi ve ücretler dahil değildir.
 
 ## Bilgisayarda çalıştırma
